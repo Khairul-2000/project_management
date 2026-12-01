@@ -23,6 +23,14 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
   const [savedId, setSavedId] = useState("");
   const [status, setStatus] = useState(null);
   const [picking, setPicking] = useState(false);
+  const [format, setFormat] = useState(null); // { required, recommended } from the server
+  const [formatError, setFormatError] = useState(false);
+
+  function showError(err) {
+    setError(err.message);
+    setFormatError(err.code === "SHEET_FORMAT");
+    if (err.format) setFormat(err.format);
+  }
 
   function applyTabs(list, auto, sel, exc) {
     setTabs(list);
@@ -34,6 +42,7 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
   async function load(id) {
     setLoading(true);
     setError("");
+    setFormatError(false);
     try {
       const cfg = await getSheetConfig();
       const target = id || cfg.spreadsheetId;
@@ -46,9 +55,10 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
       }
       const info = await getSheetTabs(id || undefined);
       setTitle(info.title);
+      if (info.format) setFormat(info.format);
       applyTabs(info.tabs, cfg.autoIncludeMonthTabs, cfg.selectedGids, cfg.excludedGids);
     } catch (err) {
-      setError(err.message);
+      showError(err);
       setTabs([]);
     } finally {
       setLoading(false);
@@ -62,6 +72,7 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
 
   async function choose() {
     setError("");
+    setFormatError(false);
     setNote("");
     setPicking(true);
     try {
@@ -73,10 +84,14 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
       await load();
       onSaved?.();
     } catch (err) {
-      setError(err.message);
+      showError(err);
     } finally {
       setPicking(false);
     }
+  }
+
+  function isBadFormat(t) {
+    return Boolean(t.format && !t.format.ok);
   }
 
   // A tab's effective state from the current (unsaved) choices
@@ -89,6 +104,12 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
   function toggle(t) {
     if (!canEdit) return;
     const on = willSync(t);
+    // Wrong-format tabs can be unticked but not ticked
+    if (!on && isBadFormat(t)) {
+      setError(`“${t.title}” is not in the supported format: ${t.format.reason}.`);
+      setFormatError(true);
+      return;
+    }
     const sel = new Set(selected);
     const exc = new Set(excluded);
     if (on) {
@@ -105,6 +126,7 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
   async function save() {
     setBusy(true);
     setError("");
+    setFormatError(false);
     setNote("");
     try {
       const changedSheet = sheetInput.trim() && sheetInput.trim() !== savedId;
@@ -121,7 +143,7 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
       await load();
       onSaved?.();
     } catch (err) {
-      setError(err.message);
+      showError(err);
     } finally {
       setBusy(false);
     }
@@ -138,6 +160,10 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
     outline: "none",
   };
   const syncing = tabs.filter(willSync).length;
+  const checkedTabs = tabs.filter((t) => t.format);
+  const noValidTab = checkedTabs.length > 0 && !checkedTabs.some((t) => t.format.ok);
+  const badSyncing = tabs.filter((t) => willSync(t) && isBadFormat(t));
+  const showFormatHelp = formatError || noValidTab || badSyncing.length > 0;
 
   return (
     <div
@@ -224,6 +250,14 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
               >
                 <input type="checkbox" checked={willSync(t)} disabled={!canEdit} onChange={() => toggle(t)} />
                 <span style={{ flex: 1 }}>{t.title}</span>
+                {isBadFormat(t) ? (
+                  <span
+                    title={t.format.reason}
+                    style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5, fontWeight: 800, color: colors.late, border: `1px solid ${colors.late}55`, borderRadius: 9999, padding: "1px 7px" }}
+                  >
+                    <AlertTriangle size={10} /> Wrong format
+                  </span>
+                ) : null}
                 {t.isNew ? (
                   <span style={{ fontSize: 10.5, fontWeight: 800, color: colors.wip, border: `1px solid ${colors.wip}55`, borderRadius: 9999, padding: "1px 7px" }}>NEW</span>
                 ) : null}
@@ -235,9 +269,35 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
           )}
         </div>
 
+        {!error && noValidTab ? (
+          <div style={{ display: "flex", gap: 6, alignItems: "center", color: colors.late, fontSize: 12.5, marginTop: 12 }}>
+            <AlertTriangle size={14} /> This spreadsheet is not in the supported format: no tab has a “Project Name” column in row 1.
+          </div>
+        ) : null}
+        {!error && !noValidTab && badSyncing.length ? (
+          <div style={{ display: "flex", gap: 6, alignItems: "center", color: colors.wip, fontSize: 12.5, marginTop: 12 }}>
+            <AlertTriangle size={14} /> {badSyncing.map((t) => `“${t.title}”`).join(", ")} will fail to sync (wrong format). Untick or fix the headers.
+          </div>
+        ) : null}
         {error ? (
           <div style={{ display: "flex", gap: 6, alignItems: "center", color: colors.late, fontSize: 12.5, marginTop: 12 }}>
             <AlertTriangle size={14} /> {error}
+          </div>
+        ) : null}
+        {showFormatHelp ? (
+          <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 12, border: `1px solid ${colors.border}`, background: colors.panel2, fontSize: 12.5, lineHeight: 1.5 }}>
+            <div style={{ fontWeight: 800, marginBottom: 4 }}>Required sheet format</div>
+            <div style={{ color: colors.muted }}>
+              Row 1 of each tab must contain the column headers (names are not case-sensitive).
+            </div>
+            <div style={{ marginTop: 6 }}>
+              <b>Required:</b> {(format?.required || ["Project Name"]).join(", ")}
+            </div>
+            {format?.recommended?.length ? (
+              <div style={{ marginTop: 2 }}>
+                <b>Supported:</b> <span style={{ color: colors.muted }}>{format.recommended.join(", ")}</span>
+              </div>
+            ) : null}
           </div>
         ) : null}
         {note ? <div style={{ color: colors.delivered, fontSize: 12.5, marginTop: 12 }}>{note}</div> : null}

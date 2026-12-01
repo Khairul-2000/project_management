@@ -14,6 +14,8 @@ import {
   LogOut,
   User,
   Sparkles,
+  Wrench,
+  AlertTriangle,
 } from "lucide-react";
 import { useTheme } from "../lib/theme";
 import {
@@ -32,6 +34,29 @@ function formatSyncTime(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString();
+}
+
+function NavCount({ value, alert = false }) {
+  const { colors } = useTheme();
+  return (
+    <span
+      style={{
+        marginLeft: "auto",
+        minWidth: 20,
+        textAlign: "center",
+        fontSize: 10.5,
+        fontWeight: 800,
+        padding: "1px 6px",
+        borderRadius: 9999,
+        background: alert ? colors.late : colors.panel2,
+        color: alert ? "#fff" : colors.text,
+        border: alert ? "none" : `1px solid ${colors.border}`,
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      {value}
+    </span>
+  );
 }
 
 function NavButton({
@@ -134,6 +159,10 @@ export default function AppSidebar({
   onOpenClientProjects,
   onOpenUsers,
   onOpenProfile,
+  onOpenMaintenance = null,
+  onOpenIssues = null,
+  maintenanceCount = 0,
+  issueCount = 0,
   onSync,
   onConnectGoogle,
   onOpenSheetSettings,
@@ -332,6 +361,30 @@ export default function AppSidebar({
           }
           onClick={() => go(onOpenClientProjects)}
         />
+
+        {onOpenMaintenance ? (
+          <NavButton
+            icon={Wrench}
+            label="Maintenance"
+            showLabel={showLabel}
+            active={activeView === "maintenance"}
+            onClick={() => go(onOpenMaintenance)}
+          >
+            {showLabel && maintenanceCount ? <NavCount value={maintenanceCount} /> : null}
+          </NavButton>
+        ) : null}
+
+        {onOpenIssues ? (
+          <NavButton
+            icon={AlertTriangle}
+            label="Issues"
+            showLabel={showLabel}
+            active={activeView === "issues"}
+            onClick={() => go(onOpenIssues)}
+          >
+            {showLabel && issueCount ? <NavCount value={issueCount} alert /> : null}
+          </NavButton>
+        ) : null}
 
         {isAdmin ? (
           <NavButton

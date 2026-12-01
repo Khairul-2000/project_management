@@ -32,6 +32,7 @@ import {
 } from "../lib/utils";
 import { PROJECT_ROLES, createNote, memberRoleLabel, mergeMemberRoles, normalizeMemberRoles, normalizeNotes, normalizeTeamMember, replaceMemberRoles, supervisorNameFromTeam } from "../lib/projectMetadata";
 import RoleMultiSelect from "./RoleMultiSelect";
+import { PhaseClassificationBar } from "./PhaseTypeControls";
 import {
   roleLabel,
   canDeleteProjects,
@@ -83,6 +84,9 @@ export default function ProjectDetails({
   currentUser = null,
   includeStaff = false,
   backLabel = "Back to Projects",
+  onClassify = null,
+  canEditType = false,
+  canFlagIssue = false,
 }) {
   const { colors, isDark } = useTheme();
   const COLORS = colors;
@@ -479,6 +483,16 @@ export default function ProjectDetails({
           </span>
         </div>
       </div>
+
+      {/* PHASE TYPE + ISSUE */}
+      {onClassify ? (
+        <PhaseClassificationBar
+          phase={project}
+          canEditType={canEditType}
+          canFlagIssue={canFlagIssue}
+          onClassify={onClassify}
+        />
+      ) : null}
 
       {/* HEADER BLOCK */}
       <div style={{ 

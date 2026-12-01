@@ -53,6 +53,110 @@ function writeProjects(projects) {
   }
 }
 
+// Phase type + issue fields change only through PATCH /api/projects/:id/classification
+const CLASSIFICATION_KEYS = ["phaseType", "maintenance", "issue"];
+
+function keepClassification(next, prev) {
+  const out = { ...next };
+  for (const key of CLASSIFICATION_KEYS) {
+    if (prev && prev[key] !== undefined) out[key] = prev[key];
+    else delete out[key];
+  }
+  return out;
+}
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * Change a phase's type (running / maintenance) and/or its issue flag.
+ *  - phaseType, maintenanceNote: the assigned member, or super admin
+ *  - issue: super admin only
+ */
+async function handleClassification(req, res, user, phaseId) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    sendJson(res, 400, { error: "Invalid JSON" });
+    return;
+  }
+  const projects = readProjects();
+  const index = projects.findIndex((p) => String(p.id) === String(phaseId));
+  if (index === -1) {
+    sendJson(res, 404, { error: "Phase not found" });
+    return;
+  }
+  const prev = projects[index];
+  const next = { ...prev };
+  const superAdmin = isSuperAdmin(user);
+  const assigned = (user.assignedProjectIds || []).map(String).includes(String(prev.id));
+
+  const touchesType = body.phaseType !== undefined || body.maintenanceNote !== undefined;
+  if (touchesType) {
+    if (!superAdmin && (isAdminRole(user) || !assigned)) {
+      sendJson(res, 403, {
+        error: isAdminRole(user)
+          ? "Only the super admin can change a phase's type"
+          : "You can only change the type of phases assigned to you",
+      });
+      return;
+    }
+    const type = body.phaseType !== undefined ? body.phaseType : prev.phaseType || "running";
+    if (type !== "running" && type !== "maintenance") {
+      sendJson(res, 400, { error: 'phaseType must be "running" or "maintenance"' });
+      return;
+    }
+    if (type === "maintenance") {
+      const was = prev.phaseType === "maintenance" ? prev.maintenance || {} : {};
+      next.phaseType = "maintenance";
+      next.maintenance = {
+        startedAt: was.startedAt || todayIso(),
+        note: String(body.maintenanceNote !== undefined ? body.maintenanceNote : was.note || "").trim().slice(0, 500),
+        setBy: was.setBy || user.id,
+        setByName: was.setByName || user.name || user.username || "",
+        updatedAt: new Date().toISOString(),
+      };
+    } else {
+      next.phaseType = "running";
+      delete next.maintenance;
+    }
+  }
+
+  if (body.issue !== undefined) {
+    if (!superAdmin) {
+      sendJson(res, 403, { error: "Only the super admin can flag or resolve issues" });
+      return;
+    }
+    if (body.issue === null) {
+      delete next.issue;
+    } else {
+      const reason = String(body.issue?.reason || "").trim().slice(0, 500);
+      if (!reason) {
+        sendJson(res, 400, { error: "Give a reason for the issue" });
+        return;
+      }
+      next.issue = {
+        reason,
+        flaggedBy: prev.issue?.flaggedBy || user.id,
+        flaggedByName: prev.issue?.flaggedByName || user.name || user.username || "",
+        flaggedAt: prev.issue?.flaggedAt || new Date().toISOString(),
+      };
+    }
+  }
+
+  if (!touchesType && body.issue === undefined) {
+    sendJson(res, 400, { error: "Nothing to change" });
+    return;
+  }
+
+  projects[index] = next;
+  writeProjects(projects);
+  res.setHeader("X-Projects-Rev", currentRev());
+  sendJson(res, 200, { ok: true, project: next, rev: currentRev() });
+}
+
 function filterForUser(projects, user) {
   if (!user) return [];
   if (isAdminRole(user)) return projects;
@@ -138,6 +242,16 @@ async function handle(req, res) {
     return;
   }
 
+  const classMatch = pathnameOf(req).match(/^\/api\/projects\/([^/]+)\/classification$/);
+  if (classMatch) {
+    if (req.method !== "PATCH") {
+      sendJson(res, 405, { error: "Method Not Allowed" });
+      return;
+    }
+    await handleClassification(req, res, user, decodeURIComponent(classMatch[1]));
+    return;
+  }
+
   if (req.method === "GET") {
     const projects = filterForUser(readProjects(), user);
     res.setHeader("X-Projects-Rev", currentRev());
@@ -166,8 +280,12 @@ async function handle(req, res) {
       return;
     }
 
-    if (isAdminRole(user)) {
+    const prevByIdForClass = new Map(prev.map((p) => [String(p.id), p]));
+    if (isSuperAdmin(user)) {
       writeProjects(body);
+    } else if (isAdminRole(user)) {
+      // Admins can't change phase type / issue through a bulk save
+      writeProjects(body.map((p) => keepClassification(p, prevByIdForClass.get(String(p.id)))));
     } else {
       // Merge member edits into full DB for assigned ids only (preserve price and repo links)
       const allowed = new Set((user.assignedProjectIds || []).map(String));
@@ -177,7 +295,7 @@ async function handle(req, res) {
         if (allowed.has(id) && nextById.has(id)) {
           const next = nextById.get(id);
           return {
-            ...next,
+            ...keepClassification(next, p),
             price: p.price,
             githubUrl: p.githubUrl,
             gitlabUrl: p.gitlabUrl,

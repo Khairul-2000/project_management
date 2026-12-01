@@ -5,8 +5,10 @@ import { createUser, deleteUser, listUsers, patchUser, syncAssignmentsFromProjec
 import { isAdminRole, isSuperAdmin, canDeleteUsers, roleLabel, roleBadgeColor } from "../lib/roles";
 import { GitHubIcon, GitLabIcon } from "./GitIcons";
 import { saveStoredUsers } from "../lib/clientStorage";
+import { isMaintenance, phaseTypeOf } from "../lib/phaseTypes";
+import { IssueBadge, PhaseTypeSwitch, TypePill } from "./PhaseTypeControls";
 
-export default function UsersAdmin({ projects = [], clientProjects = [], currentUser, onOpenPhase }) {
+export default function UsersAdmin({ projects = [], clientProjects = [], currentUser, onOpenPhase, onClassify }) {
   const { colors, card } = useTheme();
   const [users, setUsers] = useState([]);
   const [error, setError] = useState("");
@@ -29,6 +31,7 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
   const [assigningUser, setAssigningUser] = useState(null);
   const [assignSearch, setAssignSearch] = useState("");
   const [assignShowAll, setAssignShowAll] = useState(false);
+  const [assignTypeFilter, setAssignTypeFilter] = useState("all"); // All Projects view: all | running | maintenance
   // Snapshot of the ids listed in "assigned only" view, so unchecking a row doesn't make it vanish instantly
   const [assignVisibleIds, setAssignVisibleIds] = useState(() => new Set());
 
@@ -36,6 +39,7 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
     setAssigningUser(user);
     setAssignSearch("");
     setAssignShowAll(false);
+    setAssignTypeFilter("all");
     setAssignVisibleIds(new Set((user.assignedProjectIds || []).map(String)));
   }
 
@@ -49,6 +53,8 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
   const [syncingAssignments, setSyncingAssignments] = useState(false);
 
   const canManageAdmins = isSuperAdmin(currentUser);
+  // Only the super admin sets a phase's Running / Maintenance type
+  const canSetType = isSuperAdmin(currentUser) && Boolean(onClassify);
   const canDelete = canDeleteUsers(currentUser);
 
   function projectNameKey(name) {
@@ -795,6 +801,34 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
                   {opt.label}
                 </button>
               ))}
+              {assignShowAll ? (
+                <>
+                  <span style={{ width: 1, background: colors.border, margin: "2px 4px" }} />
+                  {[
+                    { key: "all", label: "All types" },
+                    { key: "running", label: `Running (${projects.filter((p) => !isMaintenance(p)).length})` },
+                    { key: "maintenance", label: `Maintenance (${projects.filter(isMaintenance).length})` },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setAssignTypeFilter(opt.key)}
+                      style={{
+                        padding: "5px 12px",
+                        borderRadius: 8,
+                        border: `1px solid ${assignTypeFilter === opt.key ? colors.accent : colors.border}`,
+                        background: assignTypeFilter === opt.key ? `${colors.accent}14` : colors.panel2,
+                        color: assignTypeFilter === opt.key ? colors.accent : colors.text,
+                        fontSize: 12,
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </>
+              ) : null}
             </div>
 
             {/* Scrollable list of phases */}
@@ -810,22 +844,21 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
                 gap: 6,
               }}
             >
-              {projects
-                .filter((p) => assignShowAll || assignVisibleIds.has(String(p.id)))
-                .filter((p) => {
-                  const q = assignSearch.trim().toLowerCase();
-                  if (!q) return true;
-                  return (
-                    p.projectName?.toLowerCase().includes(q) ||
-                    p.phase?.toLowerCase().includes(q) ||
-                    p.orderId?.toLowerCase().includes(q)
+              {(() => {
+                const q = assignSearch.trim().toLowerCase();
+                const assignedIds = new Set((assigningUser.assignedProjectIds || []).map(String));
+                const list = projects
+                  .filter((p) => assignShowAll || assignVisibleIds.has(String(p.id)))
+                  .filter((p) => !assignShowAll || assignTypeFilter === "all" || phaseTypeOf(p) === assignTypeFilter)
+                  .filter(
+                    (p) =>
+                      !q ||
+                      p.projectName?.toLowerCase().includes(q) ||
+                      p.phase?.toLowerCase().includes(q) ||
+                      p.orderId?.toLowerCase().includes(q)
                   );
-                })
-                .map((p) => {
-                  const isAssigned = (assigningUser.assignedProjectIds || [])
-                    .map(String)
-                    .includes(String(p.id));
-
+                const renderRow = (p) => {
+                  const isAssigned = assignedIds.has(String(p.id));
                   return (
                     <label
                       key={p.id}
@@ -879,6 +912,12 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
                           {p.phase || "Phase"} · {p.orderId || "Order"} · {p.stack || "Stack"}
                         </div>
                       </div>
+                      <IssueBadge issue={p.issue} compact />
+                      {canSetType ? (
+                        <PhaseTypeSwitch phase={p} canEdit size="sm" onChange={(payload) => onClassify(p.id, payload)} />
+                      ) : assignShowAll ? (
+                        <TypePill type={phaseTypeOf(p)} />
+                      ) : null}
                       <span
                         style={{
                           fontSize: 11,
@@ -890,7 +929,30 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
                       </span>
                     </label>
                   );
-                })}
+                };
+                if (assignShowAll) return list.map(renderRow);
+                if (!assignVisibleIds.size) return null;
+                // Assigned view: the user's work split into Running and Maintenance
+                const groups = [
+                  { type: "running", rows: list.filter((p) => !isMaintenance(p)) },
+                  { type: "maintenance", rows: list.filter(isMaintenance) },
+                ];
+                return groups.map((g) => (
+                  <div key={g.type} style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 6 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 2px 0" }}>
+                      <TypePill type={g.type} count={g.rows.length} />
+                      <span style={{ flex: 1, height: 1, background: colors.border }} />
+                    </div>
+                    {g.rows.length ? (
+                      g.rows.map(renderRow)
+                    ) : (
+                      <div style={{ fontSize: 12, color: colors.muted, padding: "4px 4px 6px" }}>
+                        {g.type === "maintenance" ? "No maintenance work." : "No running phases."}
+                      </div>
+                    )}
+                  </div>
+                ));
+              })()}
               {!assignShowAll && assignVisibleIds.size === 0 && (
                 <div style={{ padding: 20, textAlign: "center", fontSize: 12.5, color: colors.muted }}>
                   No projects assigned yet. Switch to "All Projects" to assign some.

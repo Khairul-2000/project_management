@@ -51,6 +51,60 @@ const HEADER_TO_FIELD = {
   "extend count": "sheetExtendCount",
 };
 
+// What a tab's first row must look like to be synced. Shown to admins when a sheet doesn't match.
+export const SHEET_FORMAT = {
+  required: ["Project Name"],
+  recommended: [
+    "Order ID",
+    "Phase Name",
+    "Date",
+    "Project Price",
+    "Dateline",
+    "Sales Person",
+    "Profile Name",
+    "Team Name",
+    "Sales Status",
+    "Team Lead Status",
+  ],
+};
+
+const FIELD_LABEL = {
+  date: "Date",
+  salesPerson: "Sales Person",
+  profile: "Profile Name",
+  teamName: "Team Name",
+  projectName: "Project Name",
+  price: "Project Price",
+  phase: "Phase Name",
+  orderId: "Order ID",
+  dateline: "Dateline",
+  salesStatus: "Sales Status",
+  teamLeadStatus: "Team Lead Status",
+  sheetExtendCount: "Extend Count",
+};
+
+/** Check a tab's header row against SHEET_FORMAT. */
+export function checkTabFormat(headerRow) {
+  const hasAnyHeader = (headerRow || []).some((c) => String(c || "").trim());
+  if (!hasAnyHeader) {
+    return { ok: false, reason: "Row 1 is empty (no column headers)", matched: [], missing: [...SHEET_FORMAT.required] };
+  }
+  const index = buildHeaderIndex(headerRow);
+  const matched = Object.keys(index).map((f) => FIELD_LABEL[f] || f);
+  const missing = SHEET_FORMAT.required.filter((label) => !matched.includes(label));
+  if (missing.length) {
+    return { ok: false, reason: `Missing required column: ${missing.join(", ")}`, matched, missing };
+  }
+  return { ok: true, reason: "", matched, missing: [] };
+}
+
+export function formatHelpText() {
+  return (
+    `Row 1 of each synced tab must be the column headers, including "${SHEET_FORMAT.required.join('", "')}". ` +
+    `Other supported columns: ${SHEET_FORMAT.recommended.join(", ")}.`
+  );
+}
+
 const LOCAL_ONLY_KEYS = [
   "supervisor",
   "shift",
@@ -64,6 +118,9 @@ const LOCAL_ONLY_KEYS = [
   "stackLocked",
   "githubUrl",
   "gitlabUrl",
+  "phaseType",
+  "maintenance",
+  "issue",
 ];
 
 function env(name, fallback = "") {
@@ -360,11 +417,9 @@ function selectTabsToSync(tabs, config) {
 function mapValuesToProjects(values, sheetTitle, sheetGid) {
   if (!values?.length) return [];
   const headerIndex = buildHeaderIndex(values[0]);
-  if (headerIndex.projectName == null) {
-    const have = Object.keys(headerIndex).join(", ") || "(none)";
-    throw new Error(
-      `Tab "${sheetTitle}": could not map headers. Need Project Name. Mapped: ${have}`
-    );
+  const format = checkTabFormat(values[0]);
+  if (!format.ok) {
+    throw new Error(`Tab "${sheetTitle}" is not in the expected format. ${format.reason}. ${formatHelpText()}`);
   }
 
   const mapped = [];
@@ -826,6 +881,22 @@ export async function inspectSpreadsheet(spreadsheetId) {
       index: Number(s.properties?.index ?? 0),
     }))
     .filter((t) => t.title);
+  // Read row 1 of every tab to check it has the columns the sync needs
+  const formats = new Map();
+  if (tabs.length) {
+    try {
+      const res = await sheets.spreadsheets.values.batchGet({
+        spreadsheetId: id,
+        ranges: tabs.map((t) => `${quoteSheetTitle(t.title)}!1:1`),
+        majorDimension: "ROWS",
+      });
+      (res.data.valueRanges || []).forEach((vr, i) => {
+        if (tabs[i]) formats.set(tabs[i].gid, checkTabFormat(vr.values?.[0] || []));
+      });
+    } catch (err) {
+      console.warn("[sheets] could not read tab headers:", err.message);
+    }
+  }
   const sameSheet = id === config.sheetId;
   const effective = sameSheet ? config : { ...config, selectedGids: [], excludedGids: [], knownGids: [] };
   const willSync = new Set(selectTabsToSync(tabs, effective).map((t) => t.gid));
@@ -839,7 +910,10 @@ export async function inspectSpreadsheet(spreadsheetId) {
       selected: effective.selectedGids.includes(t.gid),
       excluded: effective.excludedGids.includes(t.gid),
       isNew: sameSheet && effective.knownGids.length > 0 && !effective.knownGids.includes(t.gid),
+      // null = headers could not be checked
+      format: formats.get(t.gid) || null,
     })),
+    format: SHEET_FORMAT,
   };
 }
 

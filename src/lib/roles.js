@@ -134,3 +134,13 @@ export function canLinkRepos(user) {
 export function canLinkGlobalRepo(user) {
   return isAdminRole(user);
 }
+
+/** Maintenance + Issues sidebar pages: admins and super admin can view. */
+export function canViewMaintenanceIssues(user) {
+  return isAdminRole(user);
+}
+
+/** Only the super admin changes data on the Maintenance / Issues pages and flags issues. */
+export function canEditMaintenanceIssues(user) {
+  return isSuperAdmin(user);
+}

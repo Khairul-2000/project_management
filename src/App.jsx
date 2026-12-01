@@ -20,6 +20,8 @@ import ClientProjectDetail from "./components/ClientProjectDetail";
 import DashboardAlerts from "./components/DashboardAlerts";
 import AnalyticsDashboard from "./components/AnalyticsDashboard";
 import UserProfile from "./components/UserProfile";
+import MaintenanceIssuesPage from "./components/MaintenanceIssuesPage";
+import TeamSupportStrip from "./components/TeamSupportStrip";
 import HeroMetricStrip from "./components/HeroMetricStrip";
 import SheetSettingsModal from "./components/SheetSettingsModal";
 import AgentChatModal, { SparkleAvatar } from "./components/AgentChatModal";
@@ -44,7 +46,9 @@ import {
   extractOrderId,
   statusOf,
 } from "./lib/utils";
+import { isIssue, isMaintenance } from "./lib/phaseTypes";
 import {
+  updatePhaseClassification,
   loadProjectsFromDb,
   saveProjectsToDb,
   getGoogleStatus,
@@ -122,6 +126,9 @@ export default function Dashboard() {
 
   const isAdmin = isAdminRole(currentUser);
   const canAssignAdmins = isSuperAdmin(currentUser);
+  // Maintenance / Issues pages: admins view, super admin edits
+  const canSeeMaintIssues = isAdmin;
+  const canEditMaintIssues = isSuperAdmin(currentUser);
   const [memberOnlyView, setMemberOnlyView] = useState(false);
   const [agentChatOpen, setAgentChatOpen] = useState(false);
 
@@ -141,7 +148,7 @@ export default function Dashboard() {
   // Only the Users Admin view is strictly restricted to admins
   useEffect(() => {
     if (!currentUser || isAdmin) return;
-    if (view === "users") {
+    if (view === "users" || view === "maintenance" || view === "issues") {
       setView("dashboard");
       setActiveClientProjectId(null);
     }
@@ -426,6 +433,26 @@ export default function Dashboard() {
     setSelectedYear("All");
     setMonthDefaultApplied(false);
     window.location.hash = "";
+  }
+
+  /** Change a phase's type (running / maintenance) or issue flag; throws with a readable message. */
+  async function classifyPhase(phaseId, payload) {
+    const updated = await updatePhaseClassification(phaseId, payload);
+    setProjects((prev) => prev.map((p) => (String(p.id) === String(updated.id) ? updated : p)));
+    setSaveState("Saved changes");
+    setTimeout(() => setSaveState(""), 2500);
+    return updated;
+  }
+
+  const maintenanceCount = useMemo(() => projects.filter(isMaintenance).length, [projects]);
+  const issueCount = useMemo(() => projects.filter(isIssue).length, [projects]);
+
+  function openMaintIssuesView(next) {
+    if (!canSeeMaintIssues) return;
+    setView(next);
+    setActiveClientProjectId(null);
+    window.location.hash = "";
+    setCurrentHash("");
   }
 
   async function persistProjects(nextProjects) {
@@ -932,7 +959,9 @@ export default function Dashboard() {
           currentUser={currentUser}
           isAdmin={isAdmin}
           activeView={
-            view === "users" && isAdmin
+            (view === "maintenance" || view === "issues") && canSeeMaintIssues
+              ? view
+              : view === "users" && isAdmin
               ? "users"
               : view === "analytics" && isAdmin
                 ? "analytics"
@@ -980,6 +1009,10 @@ export default function Dashboard() {
             setActiveClientProjectId(null);
             window.location.hash = "";
           }}
+          onOpenMaintenance={canSeeMaintIssues ? () => openMaintIssuesView("maintenance") : null}
+          onOpenIssues={canSeeMaintIssues ? () => openMaintIssuesView("issues") : null}
+          maintenanceCount={maintenanceCount}
+          issueCount={issueCount}
           onOpenSheetSettings={() => setSheetSettingsOpen(true)}
           onSync={() => runSheetSync().catch(() => {})}
           onConnectGoogle={() => {
@@ -997,7 +1030,11 @@ export default function Dashboard() {
             title={
               activeProject
                 ? activeProject.projectName
-                : view === "users" && isAdmin
+                : view === "maintenance" && canSeeMaintIssues
+                  ? "Maintenance"
+                  : view === "issues" && canSeeMaintIssues
+                  ? "Issues"
+                  : view === "users" && isAdmin
                   ? "User Management"
                   : view === "analytics" && isAdmin
                     ? "Analytics"
@@ -1070,14 +1107,22 @@ export default function Dashboard() {
             }}
           />
 
-          {view === "profile" ? (
+          {view === "profile" && !activeProject ? (
             <UserProfile
+              projects={projects}
+              onClassify={classifyPhase}
+              onOpenPhase={(phaseId) => {
+                const targetHash = `#/project/${phaseId}`;
+                window.location.hash = targetHash;
+                setCurrentHash(targetHash);
+              }}
               currentUser={currentUser}
               onUpdateUser={(updated) => setCurrentUser({ ...currentUser, ...updated })}
             />
           ) : view === "users" && isAdmin ? (
             <UsersAdmin
               projects={projects}
+              onClassify={classifyPhase}
               clientProjects={clientProjects}
               currentUser={currentUser}
               onOpenPhase={(phaseId) => {
@@ -1097,9 +1142,18 @@ export default function Dashboard() {
               isAdmin={isAdmin}
               currentUser={currentUser}
               includeStaff={canAssignAdmins}
+              onClassify={classifyPhase}
+              canEditType={canEditMaintIssues || (!isAdmin && (currentUser?.assignedProjectIds || []).map(String).includes(String(activeProject.id)))}
+              canFlagIssue={canEditMaintIssues}
               backLabel={
                 returnToUsers
                   ? "Back to Users"
+                  : view === "maintenance"
+                  ? "Back to Maintenance"
+                  : view === "issues"
+                  ? "Back to Issues"
+                  : view === "profile"
+                  ? "Back to Profile"
                   : activeClientProjectId || view === "clientProjects" || view === "clientProjectDetail"
                   ? "Back to Projects"
                   : "Back to Dashboard"
@@ -1119,7 +1173,7 @@ export default function Dashboard() {
                   return;
                 }
                 // Stay on analytics/users if opened from there
-                if (view === "analytics" || view === "users") {
+                if (view === "analytics" || view === "users" || view === "maintenance" || view === "issues" || view === "profile") {
                   return;
                 }
                 // Opened from Projects list (no client context)
@@ -1143,6 +1197,19 @@ export default function Dashboard() {
                   return;
                 }
                 setView("dashboard");
+              }}
+            />
+          ) : (view === "maintenance" || view === "issues") && canSeeMaintIssues ? (
+            <MaintenanceIssuesPage
+              key={view}
+              mode={view}
+              projects={projects}
+              canEdit={canEditMaintIssues}
+              onClassify={classifyPhase}
+              onOpenPhase={(phaseId) => {
+                const targetHash = `#/project/${phaseId}`;
+                window.location.hash = targetHash;
+                setCurrentHash(targetHash);
               }}
             />
           ) : view === "clientProjectDetail" && activeClientProject ? (
@@ -1218,6 +1285,15 @@ export default function Dashboard() {
               <DashboardAlerts projects={projects} />
 
               <KpiStrip kpis={kpis} canViewFinancials={canViewFinancials(currentUser)} />
+
+              <TeamSupportStrip
+                phases={activeMonthProjects}
+                selectedMonth={selectedMonth}
+                selectedYear={selectedYear}
+                canViewFinancials={canViewFinancials(currentUser)}
+                onOpenMaintenance={canSeeMaintIssues ? () => openMaintIssuesView("maintenance") : undefined}
+                onOpenIssues={canSeeMaintIssues ? () => openMaintIssuesView("issues") : undefined}
+              />
 
               {/* Workload Bento Grid: Department & Fiverr Profile side-by-side */}
               <div

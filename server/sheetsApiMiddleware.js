@@ -1,5 +1,7 @@
 import {
   exchangeCode,
+  formatHelpText,
+  SHEET_FORMAT,
   getAuthUrl,
   getGoogleStatus,
   getPickerAccessToken,
@@ -229,13 +231,43 @@ async function handle(req, res, pathname) {
     }
 
     // Validate access + record the tabs the admin has now seen
+    let info;
     try {
-      const info = await inspectSpreadsheet(targetId);
+      info = await inspectSpreadsheet(targetId);
       patch.spreadsheetName = info.title;
       patch.knownGids = info.tabs.map((t) => t.gid);
     } catch (err) {
       sendJson(res, 400, { error: friendlySheetError(err) });
       return;
+    }
+
+    // Reject a spreadsheet with no tab in the expected format
+    const checked = info.tabs.filter((t) => t.format);
+    if (targetId !== current.sheetId && checked.length && !checked.some((t) => t.format.ok)) {
+      sendJson(res, 400, {
+        error: `“${info.title || "This spreadsheet"}” is not in the supported format: none of its tabs has a "Project Name" column in row 1. ${formatHelpText()}`,
+        code: "SHEET_FORMAT",
+        format: SHEET_FORMAT,
+        tabs: info.tabs,
+      });
+      return;
+    }
+
+    // Reject explicitly ticked tabs that are in the wrong format
+    if (Array.isArray(patch.selectedGids) && patch.selectedGids.length) {
+      const chosen = new Set(patch.selectedGids.map(Number));
+      const bad = info.tabs.filter((t) => chosen.has(t.gid) && t.format && !t.format.ok);
+      if (bad.length) {
+        sendJson(res, 400, {
+          error: `These tabs are not in the supported format: ${bad
+            .map((t) => `“${t.title}” (${t.format.reason})`)
+            .join("; ")}. Untick them or fix the headers. ${formatHelpText()}`,
+          code: "SHEET_FORMAT",
+          format: SHEET_FORMAT,
+          tabs: info.tabs,
+        });
+        return;
+      }
     }
 
     saveSheetSettings(patch);

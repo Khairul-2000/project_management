@@ -85,6 +85,26 @@ async function putProjects(rows) {
   });
 }
 
+/**
+ * Change a phase's type (running / maintenance) or issue flag.
+ * payload: { phaseType?, maintenanceNote?, issue?: { reason } | null }
+ */
+export async function updatePhaseClassification(phaseId, payload) {
+  const res = await fetch(`/api/projects/${encodeURIComponent(phaseId)}/classification`, {
+    ...opts,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Could not update the phase");
+  const [project] = normalizeProjects([data.project]);
+  // Server now holds this row as-is; keep the rebase base and revision current
+  baseById.set(String(project.id), JSON.stringify(project));
+  if (data.rev) lastRev = data.rev;
+  return project;
+}
+
 /** Returns { projects, rebased } — rebased=true when a newer server copy was merged in. */
 export async function saveProjectsToDb(projects) {
   let normalized = normalizeProjects(projects);
@@ -231,7 +251,12 @@ export async function patchClientProject(id, payload) {
 
 async function jsonOrThrow(res, fallback) {
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || fallback);
+  if (!res.ok) {
+    const err = new Error(data.error || fallback);
+    if (data.code) err.code = data.code;
+    if (data.format) err.format = data.format;
+    throw err;
+  }
   return data;
 }
 

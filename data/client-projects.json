@@ -105,7 +105,7 @@
       "projectNameKey": "amurgai3",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "pronay, kawsar",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.382Z"
     },
@@ -115,7 +115,7 @@
       "projectNameKey": "anamarjorie",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "Hsaib Shanto",
       "notes": "",
       "githubUrl": "",
       "gitlabUrl": "",
@@ -167,7 +167,7 @@
       "projectNameKey": "averymarsh",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "Pritom",
       "notes": "",
       "createdAt": "2026-08-31T09:01:36.791Z"
     },
@@ -353,6 +353,18 @@
       "createdAt": "2026-08-12T10:36:10.383Z"
     },
     {
+      "id": "cp-crg9393",
+      "projectName": "crg9393",
+      "projectNameKey": "crg9393",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "Sawjal, Imon, Khairul",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-12-01T10:41:11.443Z"
+    },
+    {
       "id": "cp-darrenmcglyn531",
       "projectName": "darrenmcglyn531",
       "projectNameKey": "darrenmcglyn531",
@@ -410,7 +422,7 @@
       "projectNameKey": "derickotoo",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "Pronay, arman, Bayajit",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.383Z"
     },
@@ -505,12 +517,24 @@
       "createdAt": "2026-08-15T06:24:06.075Z"
     },
     {
+      "id": "cp-farabteen",
+      "projectName": "farabteen",
+      "projectNameKey": "farabteen",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "Shishir",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-12-01T10:41:11.443Z"
+    },
+    {
       "id": "cp-fatlindade",
       "projectName": "fatlindade",
       "projectNameKey": "fatlindade",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "Pritom, Kawsar",
       "notes": "",
       "githubUrl": "",
       "gitlabUrl": "",
@@ -582,7 +606,7 @@
       "projectNameKey": "hawk7227",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "prethy",
       "notes": "",
       "githubUrl": "",
       "gitlabUrl": "",
@@ -723,7 +747,7 @@
       "projectNameKey": "johnmcmafia82",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "Ovie, Pritom, Arman, Bayajit",
       "notes": "",
       "githubUrl": "",
       "gitlabUrl": "",
@@ -845,6 +869,18 @@
       "createdAt": "2026-08-12T10:36:10.383Z"
     },
     {
+      "id": "cp-lsraheemali",
+      "projectName": "lsraheemali",
+      "projectNameKey": "lsraheemali",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-12-01T10:41:11.443Z"
+    },
+    {
       "id": "cp-lukevanacker",
       "projectName": "lukevanacker",
       "projectNameKey": "lukevanacker",
@@ -872,7 +908,7 @@
       "projectNameKey": "mannyibay",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "Khairul, Shishir, Pritom, Ovie",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.383Z"
     },
@@ -1073,7 +1109,7 @@
       "projectNameKey": "neonsaidi",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "Ibrahim, arman, Pronoy",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.382Z"
     },
@@ -1113,7 +1149,7 @@
       "projectNameKey": "omarfayedddd",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "Kawsar, Imon",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.383Z"
     },
@@ -1445,7 +1481,7 @@
       "projectNameKey": "umberlite",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "pritom",
       "notes": "",
       "createdAt": "2026-08-31T09:01:36.791Z"
     },

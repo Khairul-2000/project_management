@@ -494,6 +494,32 @@ export default function ProjectDetails({
         />
       ) : null}
 
+      {/* EXTRA SHEET COLUMNS (Progress, Feedback, ...) */}
+      {project.sheetFields && Object.values(project.sheetFields).some((v) => String(v || "").trim()) ? (
+        <div style={{
+          background: COLORS.panel,
+          border: `1px solid ${COLORS.border}`,
+          borderRadius: 16,
+          padding: "14px 18px",
+          marginBottom: 16,
+          boxShadow: COLORS.shadowSoft,
+        }}>
+          <div style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.6, color: COLORS.muted, marginBottom: 8 }}>
+            From the sheet
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "8px 18px" }}>
+            {Object.entries(project.sheetFields)
+              .filter(([, v]) => String(v || "").trim())
+              .map(([label, value]) => (
+                <div key={label} style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 11.5, color: COLORS.muted, fontWeight: 650 }}>{label}</div>
+                  <div style={{ fontSize: 13, color: COLORS.text, overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{value}</div>
+                </div>
+              ))}
+          </div>
+        </div>
+      ) : null}
+
       {/* HEADER BLOCK */}
       <div style={{ 
         background: COLORS.panel, 

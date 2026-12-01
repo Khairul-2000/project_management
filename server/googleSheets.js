@@ -65,7 +65,9 @@ export const SHEET_FORMAT = {
     "Team Name",
     "Sales Status",
     "Team Lead Status",
+    "Assign Member by Team / Project Contributor (people)",
   ],
+  note: "Any other column (e.g. Progress, Feedback) is kept and shown on the phase page.",
 };
 
 const FIELD_LABEL = {
@@ -83,24 +85,51 @@ const FIELD_LABEL = {
   sheetExtendCount: "Extend Count",
 };
 
-/** Check a tab's header row against SHEET_FORMAT. */
-export function checkTabFormat(headerRow) {
-  const hasAnyHeader = (headerRow || []).some((c) => String(c || "").trim());
-  if (!hasAnyHeader) {
-    return { ok: false, reason: "Row 1 is empty (no column headers)", matched: [], missing: [...SHEET_FORMAT.required] };
+// The header row may sit below a title / blank rows; look this far down for it.
+export const HEADER_SCAN_ROWS = 10;
+
+/** Index of the first row (within HEADER_SCAN_ROWS) that has a "Project Name" column, or -1. */
+export function findHeaderRow(rows) {
+  const limit = Math.min((rows || []).length, HEADER_SCAN_ROWS);
+  for (let i = 0; i < limit; i++) {
+    if (buildHeaderIndex(rows[i]).projectName != null) return i;
   }
-  const index = buildHeaderIndex(headerRow);
-  const matched = Object.keys(index).map((f) => FIELD_LABEL[f] || f);
-  const missing = SHEET_FORMAT.required.filter((label) => !matched.includes(label));
-  if (missing.length) {
-    return { ok: false, reason: `Missing required column: ${missing.join(", ")}`, matched, missing };
+  return -1;
+}
+
+/** Check a tab's first rows (array of rows) against SHEET_FORMAT. */
+export function checkTabFormat(rows) {
+  const list = rows || [];
+  const headerAt = findHeaderRow(list);
+  if (headerAt >= 0) {
+    const index = buildHeaderIndex(list[headerAt]);
+    const matched = Object.keys(index).map((f) => FIELD_LABEL[f] || f);
+    return { ok: true, reason: "", matched, missing: [], headerRow: headerAt + 1 };
   }
-  return { ok: true, reason: "", matched, missing: [] };
+  // Explain what was found instead, using the first non-empty row
+  const firstIdx = list.slice(0, HEADER_SCAN_ROWS).findIndex((r) => (r || []).some((c) => String(c || "").trim()));
+  if (firstIdx === -1) {
+    return {
+      ok: false,
+      reason: `The first ${HEADER_SCAN_ROWS} rows are empty (no column headers)`,
+      matched: [],
+      missing: [...SHEET_FORMAT.required],
+    };
+  }
+  const found = list[firstIdx].map((c) => String(c || "").trim()).filter(Boolean).slice(0, 8);
+  return {
+    ok: false,
+    reason: `No "Project Name" column in the first ${HEADER_SCAN_ROWS} rows. Row ${firstIdx + 1} has: ${found
+      .map((h) => `"${h}"`)
+      .join(", ")}${found.length === 8 ? ", …" : ""}`,
+    matched: [],
+    missing: [...SHEET_FORMAT.required],
+  };
 }
 
 export function formatHelpText() {
   return (
-    `Row 1 of each synced tab must be the column headers, including "${SHEET_FORMAT.required.join('", "')}". ` +
+    `Each synced tab needs a header row (within the first ${HEADER_SCAN_ROWS} rows) that includes "${SHEET_FORMAT.required.join('", "')}". ` +
     `Other supported columns: ${SHEET_FORMAT.recommended.join(", ")}.`
   );
 }
@@ -414,16 +443,17 @@ function selectTabsToSync(tabs, config) {
   return chosen.sort((a, b) => tabSortKey(b.title) - tabSortKey(a.title) || a.index - b.index);
 }
 
-function mapValuesToProjects(values, sheetTitle, sheetGid) {
+export function mapValuesToProjects(values, sheetTitle, sheetGid) {
   if (!values?.length) return [];
-  const headerIndex = buildHeaderIndex(values[0]);
-  const format = checkTabFormat(values[0]);
+  const format = checkTabFormat(values);
   if (!format.ok) {
     throw new Error(`Tab "${sheetTitle}" is not in the expected format. ${format.reason}. ${formatHelpText()}`);
   }
+  const headerAt = findHeaderRow(values);
+  const headerIndex = buildHeaderIndex(values[headerAt]);
 
   const mapped = [];
-  for (let r = 1; r < values.length; r++) {
+  for (let r = headerAt + 1; r < values.length; r++) {
     const row = values[r] || [];
     if (!row.some((c) => String(c || "").trim())) continue;
     const item = mapSheetRow(row, headerIndex);
@@ -447,17 +477,65 @@ function quoteSheetTitle(title) {
   return `'${String(title).replace(/'/g, "''")}'`;
 }
 
+/** "  Project\u00a0Name* " -> "project name": drops invisible chars, punctuation and extra spaces. */
+function normalizeHeader(raw) {
+  return String(raw || "")
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+// Columns that list people on the phase; their names feed membersRaw (used for assignments)
+const MEMBER_HEADERS = new Set([
+  "assign member by team",
+  "assigned member",
+  "assigned members",
+  "assign member",
+  "assign members",
+  "members",
+  "member",
+  "team members",
+  "team member",
+  "project contributor",
+  "project contributors",
+  "contributor",
+  "contributors",
+  "developer",
+  "developers",
+]);
+
+/**
+ * Map a header row to field -> column index. Also records:
+ *  _members: column indexes that list people
+ *  _extra:   [{ i, label }] any other non-empty header, kept as-is on the phase (sheetFields)
+ */
 function buildHeaderIndex(headerRow) {
   const index = {};
+  const members = [];
+  const extra = [];
   (headerRow || []).forEach((raw, i) => {
-    const key = String(raw || "")
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, " ");
+    const key = normalizeHeader(raw);
+    if (!key) return;
     const field = HEADER_TO_FIELD[key];
-    if (field) index[field] = i;
+    if (field) {
+      if (index[field] == null) index[field] = i;
+    } else if (MEMBER_HEADERS.has(key)) {
+      members.push(i);
+    } else {
+      extra.push({ i, label: String(raw).replace(/\s+/g, " ").trim() });
+    }
   });
+  Object.defineProperty(index, "_members", { value: members, enumerable: false });
+  Object.defineProperty(index, "_extra", { value: extra, enumerable: false });
   return index;
+}
+
+function splitNames(value) {
+  return String(value || "")
+    .split(/[,;\n/&|]+/)
+    .map((n) => n.trim())
+    .filter(Boolean);
 }
 
 function cell(row, index, field) {
@@ -566,6 +644,22 @@ function mapSheetRow(row, index) {
   if (has("sheetExtendCount")) {
     const n = Number(cell(row, index, "sheetExtendCount"));
     if (Number.isFinite(n)) out.sheetExtendCount = n;
+  }
+  // People columns ("Assign Member by Team", "Project Contributor", ...) -> membersRaw
+  if (index._members?.length) {
+    const names = [];
+    for (const i of index._members) {
+      for (const n of splitNames(row[i])) {
+        if (!names.some((x) => x.toLowerCase() === n.toLowerCase())) names.push(n);
+      }
+    }
+    out.membersRaw = names.join(", ");
+  }
+  // Any other column (Progress, Feedback, ...) is kept as-is so sheet changes need no code change
+  if (index._extra?.length) {
+    const fields = {};
+    for (const { i, label } of index._extra) fields[label] = String(row[i] ?? "").trim();
+    out.sheetFields = fields;
   }
   return out;
 }
@@ -760,7 +854,7 @@ async function runSync() {
     try {
       const res = await sheets.spreadsheets.values.get({
         spreadsheetId: sheetId,
-        range: `${quoteSheetTitle(tab.title)}!A:Z`,
+        range: `${quoteSheetTitle(tab.title)}!A:AZ`,
         majorDimension: "ROWS",
       });
       const values = res.data.values || [];
@@ -887,11 +981,11 @@ export async function inspectSpreadsheet(spreadsheetId) {
     try {
       const res = await sheets.spreadsheets.values.batchGet({
         spreadsheetId: id,
-        ranges: tabs.map((t) => `${quoteSheetTitle(t.title)}!1:1`),
+        ranges: tabs.map((t) => `${quoteSheetTitle(t.title)}!1:${HEADER_SCAN_ROWS}`),
         majorDimension: "ROWS",
       });
       (res.data.valueRanges || []).forEach((vr, i) => {
-        if (tabs[i]) formats.set(tabs[i].gid, checkTabFormat(vr.values?.[0] || []));
+        if (tabs[i]) formats.set(tabs[i].gid, checkTabFormat(vr.values || []));
       });
     } catch (err) {
       console.warn("[sheets] could not read tab headers:", err.message);

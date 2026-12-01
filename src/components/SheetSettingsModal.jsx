@@ -288,7 +288,8 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
           <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 12, border: `1px solid ${colors.border}`, background: colors.panel2, fontSize: 12.5, lineHeight: 1.5 }}>
             <div style={{ fontWeight: 800, marginBottom: 4 }}>Required sheet format</div>
             <div style={{ color: colors.muted }}>
-              Row 1 of each tab must contain the column headers (names are not case-sensitive).
+              Each tab needs a header row within its first 10 rows (a title row above it is fine). Names are not
+            case-sensitive.
             </div>
             <div style={{ marginTop: 6 }}>
               <b>Required:</b> {(format?.required || ["Project Name"]).join(", ")}
@@ -298,6 +299,7 @@ export default function SheetSettingsModal({ canEdit, onClose, onSaved }) {
                 <b>Supported:</b> <span style={{ color: colors.muted }}>{format.recommended.join(", ")}</span>
               </div>
             ) : null}
+            {format?.note ? <div style={{ marginTop: 2, color: colors.muted }}>{format.note}</div> : null}
           </div>
         ) : null}
         {note ? <div style={{ color: colors.delivered, fontSize: 12.5, marginTop: 12 }}>{note}</div> : null}

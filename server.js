@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { handleSheetsApi } from "./server/sheetsApiMiddleware.js";
+import { startAutoSync } from "./server/googleSheets.js";
 import { handleAuthApi } from "./server/authApiMiddleware.js";
 import { handleProjectsApi } from "./server/projectsApiMiddleware.js";
 import { handleClientProjectsApi } from "./server/clientProjectsApiMiddleware.js";
@@ -100,4 +101,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Production server running at http://${HOST}:${PORT}`);
+  startAutoSync();
 });

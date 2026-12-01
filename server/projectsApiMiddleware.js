@@ -1,4 +1,5 @@
 import fs from "fs";
+import crypto from "crypto";
 import path from "path";
 import { fileURLToPath } from "url";
 import { getRequestUser } from "./authApiMiddleware.js";
@@ -19,15 +20,29 @@ function readProjects() {
   return parsed;
 }
 
+/** Revision of the stored projects (changes whenever sync or an edit rewrites the file). */
+function currentRev() {
+  try {
+    return crypto.createHash("sha1").update(fs.readFileSync(DB_PATH)).digest("hex").slice(0, 16);
+  } catch {
+    return "0";
+  }
+}
+
+function writeFileAtomic(filePath, content) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, content, "utf8");
+  fs.renameSync(tmp, filePath);
+}
+
 function writeProjects(projects) {
   // Keep client-projects.json in sync; push role-matched teams onto phases
   const { phases: linked } = interconnectClientAndPhases(projects, { writePhases: false });
   const pretty = JSON.stringify(linked, null, 2) + "\n";
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  fs.writeFileSync(DB_PATH, pretty, "utf8");
+  writeFileAtomic(DB_PATH, pretty);
   try {
-    fs.mkdirSync(path.dirname(DIST_DB_PATH), { recursive: true });
-    fs.writeFileSync(DIST_DB_PATH, pretty, "utf8");
+    writeFileAtomic(DIST_DB_PATH, pretty);
   } catch {
     /* dist may be missing */
   }
@@ -125,6 +140,7 @@ async function handle(req, res) {
 
   if (req.method === "GET") {
     const projects = filterForUser(readProjects(), user);
+    res.setHeader("X-Projects-Rev", currentRev());
     sendJson(res, 200, projects);
     return;
   }
@@ -133,6 +149,13 @@ async function handle(req, res) {
     const body = await readJsonBody(req);
     if (!Array.isArray(body)) {
       sendJson(res, 400, { error: "Database must be a JSON array" });
+      return;
+    }
+    // Optimistic concurrency: refuse writes based on a copy older than what sync wrote
+    const ifMatch = String(req.headers["if-match"] || "").trim();
+    if (ifMatch && ifMatch !== currentRev()) {
+      res.setHeader("X-Projects-Rev", currentRev());
+      sendJson(res, 409, { error: "Projects changed on the server", code: "STALE", rev: currentRev() });
       return;
     }
     const prev = readProjects();
@@ -164,7 +187,8 @@ async function handle(req, res) {
       });
       writeProjects(merged);
     }
-    sendJson(res, 200, { ok: true });
+    res.setHeader("X-Projects-Rev", currentRev());
+    sendJson(res, 200, { ok: true, rev: currentRev() });
     return;
   }
 

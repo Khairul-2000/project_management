@@ -309,6 +309,7 @@ export default function ProjectFormModal({ editingId, form, availableProfiles = 
                   >
                     <option value="WIP">WIP</option>
                     <option value="Delivered">Delivered</option>
+                    <option value="Cancelled">Cancelled</option>
                   </select>
                 </div>
                 <div>

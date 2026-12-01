@@ -110,6 +110,18 @@
       "createdAt": "2026-08-12T10:36:10.382Z"
     },
     {
+      "id": "cp-anamarjorie",
+      "projectName": "anamarjorie",
+      "projectNameKey": "anamarjorie",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-11-19T10:21:21.778Z"
+    },
+    {
       "id": "cp-anjapepito",
       "projectName": "anjapepito",
       "projectNameKey": "anjapepito",
@@ -217,6 +229,18 @@
       "membersRaw": "",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.383Z"
+    },
+    {
+      "id": "cp-brianengstrom",
+      "projectName": "brianengstrom",
+      "projectNameKey": "brianengstrom",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-11-19T10:21:21.778Z"
     },
     {
       "id": "cp-buildersai",
@@ -327,6 +351,18 @@
       "membersRaw": "",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.383Z"
+    },
+    {
+      "id": "cp-darrenmcglyn531",
+      "projectName": "darrenmcglyn531",
+      "projectNameKey": "darrenmcglyn531",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-11-19T10:21:21.778Z"
     },
     {
       "id": "cp-david-cortesm",
@@ -469,6 +505,18 @@
       "createdAt": "2026-08-15T06:24:06.075Z"
     },
     {
+      "id": "cp-fatlindade",
+      "projectName": "fatlindade",
+      "projectNameKey": "fatlindade",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-11-19T10:21:21.778Z"
+    },
+    {
       "id": "cp-ferrifim",
       "projectName": "ferrifim",
       "projectNameKey": "ferrifim",
@@ -527,6 +575,18 @@
       "membersRaw": "",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.383Z"
+    },
+    {
+      "id": "cp-hawk7227",
+      "projectName": "hawk7227",
+      "projectNameKey": "hawk7227",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-11-19T10:21:21.778Z"
     },
     {
       "id": "cp-huma-logan",
@@ -658,6 +718,18 @@
       "createdAt": "2026-08-12T10:36:10.383Z"
     },
     {
+      "id": "cp-johnmcmafia82",
+      "projectName": "johnmcmafia82",
+      "projectNameKey": "johnmcmafia82",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-11-19T10:21:21.777Z"
+    },
+    {
       "id": "cp-johnsgregory01",
       "projectName": "johnsgregory01",
       "projectNameKey": "johnsgregory01",
@@ -783,6 +855,18 @@
       "createdAt": "2026-08-12T10:36:10.383Z"
     },
     {
+      "id": "cp-madelynn-dodds",
+      "projectName": "madelynn_dodds",
+      "projectNameKey": "madelynn_dodds",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-11-19T10:21:21.778Z"
+    },
+    {
       "id": "cp-mannyibay",
       "projectName": "mannyibay",
       "projectNameKey": "mannyibay",
@@ -843,6 +927,18 @@
       "createdAt": "2026-08-12T10:36:10.383Z"
     },
     {
+      "id": "cp-metcoly",
+      "projectName": "metcoly",
+      "projectNameKey": "metcoly",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-11-19T10:21:21.778Z"
+    },
+    {
       "id": "cp-millerbuilder",
       "projectName": "millerbuilder",
       "projectNameKey": "millerbuilder",
@@ -889,6 +985,18 @@
       "membersRaw": "",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.382Z"
+    },
+    {
+      "id": "cp-mrheaven01",
+      "projectName": "mrheaven01",
+      "projectNameKey": "mrheaven01",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-11-19T10:21:21.778Z"
     },
     {
       "id": "cp-murcin",
@@ -1068,6 +1176,18 @@
       "membersRaw": "",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.383Z"
+    },
+    {
+      "id": "cp-ralphycolon",
+      "projectName": "ralphycolon__",
+      "projectNameKey": "ralphycolon__",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-11-19T10:21:21.778Z"
     },
     {
       "id": "cp-richardgraney",
@@ -1338,6 +1458,18 @@
       "membersRaw": "",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.383Z"
+    },
+    {
+      "id": "cp-vayen9",
+      "projectName": "vayen9",
+      "projectNameKey": "vayen9",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-11-19T10:21:21.778Z"
     },
     {
       "id": "cp-vincenoroyan",

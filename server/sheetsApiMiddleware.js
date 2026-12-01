@@ -2,11 +2,17 @@ import {
   exchangeCode,
   getAuthUrl,
   getGoogleStatus,
+  getPickerAccessToken,
+  getPickerSettings,
+  getSheetsConfig,
+  inspectSpreadsheet,
   isGoogleConfigured,
+  parseSpreadsheetId,
+  saveSheetSettings,
   syncProjectsFromSheet,
 } from "./googleSheets.js";
 import { requireAdmin, requireSuperAdmin, requireUser } from "./authApiMiddleware.js";
-import { pathnameOf, readBody, sendJson } from "./httpHelpers.js";
+import { pathnameOf, readBody, readJsonBody, sendJson } from "./httpHelpers.js";
 
 function redirect(res, location) {
   res.statusCode = 302;
@@ -61,7 +67,7 @@ export function resolveRedirectUri(req) {
 export function sheetsApiMiddleware(req, res, next) {
   const pathname = pathnameOf(req);
 
-  if (!pathname.startsWith("/api/google") && pathname !== "/api/sheets/sync") {
+  if (!pathname.startsWith("/api/google") && !pathname.startsWith("/api/sheets/")) {
     if (typeof next === "function") return next();
     return false;
   }
@@ -78,11 +84,22 @@ export function sheetsApiMiddleware(req, res, next) {
 
 export async function handleSheetsApi(req, res) {
   const pathname = pathnameOf(req);
-  if (!pathname.startsWith("/api/google") && pathname !== "/api/sheets/sync") {
+  if (!pathname.startsWith("/api/google") && !pathname.startsWith("/api/sheets/")) {
     return false;
   }
   await sheetsApiMiddleware(req, res, () => {});
   return true;
+}
+
+function friendlySheetError(err) {
+  const msg = String(err?.message || "");
+  if (msg.includes("invalid_grant")) return "Google authorization expired. Reconnect Google.";
+  if (msg.includes("not connected")) return "Google is not connected yet. Connect Google first.";
+  if (err?.code === "SCOPE_MISSING") return msg;
+  if (/404|not found|403|permission|forbidden/i.test(msg)) {
+    return "The dashboard has no access to that spreadsheet yet. Click “Choose spreadsheet” and pick it in the Google window.";
+  }
+  return msg || "Could not read the spreadsheet";
 }
 
 async function handle(req, res, pathname) {
@@ -130,6 +147,102 @@ async function handle(req, res, pathname) {
     return;
   }
 
+  if (pathname === "/api/sheets/picker" && req.method === "GET") {
+    if (!requireSuperAdmin(req, res)) return;
+    const { apiKey, appId } = getPickerSettings();
+    if (!apiKey || !appId) {
+      sendJson(res, 400, {
+        error: "Google Picker is not set up. Add GOOGLE_API_KEY to .env (see README).",
+        code: "PICKER_NOT_CONFIGURED",
+      });
+      return;
+    }
+    try {
+      const accessToken = await getPickerAccessToken();
+      sendJson(res, 200, { apiKey, appId, accessToken });
+    } catch (err) {
+      sendJson(res, err.code === "SCOPE_MISSING" ? 409 : 400, {
+        error: friendlySheetError(err),
+        code: err.code || "PICKER_TOKEN",
+      });
+    }
+    return;
+  }
+
+  if (pathname === "/api/sheets/config" && req.method === "GET") {
+    if (!requireAdmin(req, res)) return;
+    const cfg = getSheetsConfig();
+    sendJson(res, 200, {
+      spreadsheetId: cfg.sheetId,
+      spreadsheetName: cfg.sheetName,
+      selectedGids: cfg.selectedGids,
+      excludedGids: cfg.excludedGids,
+      autoIncludeMonthTabs: cfg.autoIncludeMonthTabs,
+      status: getGoogleStatus(),
+    });
+    return;
+  }
+
+  if (pathname === "/api/sheets/tabs" && req.method === "GET") {
+    if (!requireAdmin(req, res)) return;
+    try {
+      const id = parseSpreadsheetId(queryOf(req).get("id") || "");
+      sendJson(res, 200, await inspectSpreadsheet(id || undefined));
+    } catch (err) {
+      sendJson(res, 400, { error: friendlySheetError(err) });
+    }
+    return;
+  }
+
+  if (pathname === "/api/sheets/config" && req.method === "PUT") {
+    if (!requireSuperAdmin(req, res)) return;
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch {
+      sendJson(res, 400, { error: "Invalid JSON" });
+      return;
+    }
+    const current = getSheetsConfig();
+    const patch = {};
+    let targetId = current.sheetId;
+
+    if (body.spreadsheet !== undefined || body.spreadsheetId !== undefined) {
+      const parsed = parseSpreadsheetId(body.spreadsheet ?? body.spreadsheetId);
+      if (!parsed) {
+        sendJson(res, 400, { error: "That is not a valid spreadsheet link or ID." });
+        return;
+      }
+      targetId = parsed;
+      if (parsed !== current.sheetId) {
+        // Different workbook: old tab choices no longer apply
+        patch.spreadsheetId = parsed;
+        patch.selectedGids = [];
+        patch.excludedGids = [];
+        patch.knownGids = [];
+      }
+    }
+    if (Array.isArray(body.selectedGids)) patch.selectedGids = body.selectedGids;
+    if (Array.isArray(body.excludedGids)) patch.excludedGids = body.excludedGids;
+    if (typeof body.autoIncludeMonthTabs === "boolean") {
+      patch.autoIncludeMonthTabs = body.autoIncludeMonthTabs;
+    }
+
+    // Validate access + record the tabs the admin has now seen
+    try {
+      const info = await inspectSpreadsheet(targetId);
+      patch.spreadsheetName = info.title;
+      patch.knownGids = info.tabs.map((t) => t.gid);
+    } catch (err) {
+      sendJson(res, 400, { error: friendlySheetError(err) });
+      return;
+    }
+
+    saveSheetSettings(patch);
+    sendJson(res, 200, { ok: true, tabs: (await inspectSpreadsheet(targetId)).tabs });
+    return;
+  }
+
   if (pathname === "/api/sheets/sync" && (req.method === "POST" || req.method === "GET")) {
     if (req.method === "POST") await readBody(req).catch(() => "");
     if (!requireAdmin(req, res)) return;
@@ -145,6 +258,9 @@ async function handle(req, res, pathname) {
         lastSyncAt: result.lastSyncAt,
         sheetTitle: result.sheetTitle,
         sheetTitles: result.sheetTitles,
+        tabErrors: result.tabErrors,
+        stats: result.stats,
+        changed: result.changed,
         projects: result.projects,
       });
     } catch (err) {

@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { sheetsApiMiddleware } from "./server/sheetsApiMiddleware.js";
+import { startAutoSync } from "./server/googleSheets.js";
 import { authApiMiddleware } from "./server/authApiMiddleware.js";
 import { projectsApiMiddleware } from "./server/projectsApiMiddleware.js";
 import { clientProjectsApiMiddleware } from "./server/clientProjectsApiMiddleware.js";
@@ -27,6 +28,7 @@ function apiPlugin() {
   return {
     name: "delivery-ops-api",
     configureServer(server) {
+      startAutoSync();
       server.middlewares.use(authApiMiddleware);
       server.middlewares.use(sheetsApiMiddleware);
       server.middlewares.use(projectsApiMiddleware);
@@ -36,6 +38,7 @@ function apiPlugin() {
       server.middlewares.use(blockPublicProjectsJson);
     },
     configurePreviewServer(server) {
+      startAutoSync();
       server.middlewares.use(authApiMiddleware);
       server.middlewares.use(sheetsApiMiddleware);
       server.middlewares.use(projectsApiMiddleware);

@@ -168,11 +168,11 @@ export function buildRelevantContext(message, user, projects, clientProjects) {
   const statusCounts = {};
   let lateCount = 0;
   for (const p of projects) {
-    const st = p.salesStatus || p.teamLeadStatus || p.status || "Unknown";
+    const st = p.teamLeadStatus || p.salesStatus || p.status || "Unknown";
     statusCounts[st] = (statusCounts[st] || 0) + 1;
     const dlStr = String(p.dateline || "").toLowerCase();
     const isLate = dlStr.includes("late") || dlStr === "order late";
-    if (isLate && st !== "Delivered") {
+    if (isLate && st !== "Delivered" && st !== "Cancelled") {
       lateCount++;
     }
   }
@@ -245,12 +245,14 @@ export function buildRelevantContext(message, user, projects, clientProjects) {
 /**
  * Handle agent status check
  */
+const DEFAULT_AI_MODEL = "openai/gpt-oss-120b";
+
 function handleStatus(res) {
   const apiKey = (process.env.GROQ_API_KEY || process.env.AI_API_KEY || "").trim();
   sendJson(res, 200, {
     ready: Boolean(apiKey),
     provider: "Groq Cloud (Open-Source)",
-    model: process.env.AI_MODEL || "llama-3.1-8b-instant",
+    model: process.env.AI_MODEL || DEFAULT_AI_MODEL,
   });
 }
 
@@ -553,7 +555,7 @@ async function handleChat(req, res) {
 
   const apiKey = (process.env.GROQ_API_KEY || process.env.AI_API_KEY || "").trim();
   const baseUrl = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/+$/, "");
-  const model = process.env.AI_MODEL || "openai/gpt-oss-120b";
+  const model = process.env.AI_MODEL || DEFAULT_AI_MODEL;
 
   // Enforce quota limits for Work Mode vs Chat Mode
   if (mode === "work") {

@@ -69,6 +69,8 @@ export default function ProjectsTable({
   canChangeStatus = true,
 }) {
   const { colors, card } = useTheme();
+  const statusTone = (st) =>
+    st === "delivered" ? colors.delivered : st === "cancelled" ? colors.late : colors.wip;
 
   // Multi-column sort: { key: string, dir: "asc" | "desc" | null }
   const [sortConfig, setSortConfig] = useState({ key: "date", dir: "desc" });
@@ -508,6 +510,14 @@ export default function ProjectsTable({
                         >
                           {p.projectName}
                         </a>
+                        {p.sheetMissing ? (
+                          <span
+                            title="This row is no longer in the Google Sheet. It was kept; a super admin can delete it."
+                            style={{ alignSelf: "flex-start", fontSize: 10, fontWeight: 800, color: colors.wip, border: `1px solid ${colors.wip}55`, borderRadius: 9999, padding: "0 6px", marginTop: 2 }}
+                          >
+                            NOT IN SHEET
+                          </span>
+                        ) : null}
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                           <span
                             style={{
@@ -682,19 +692,9 @@ export default function ProjectsTable({
                           value={currentStatus}
                           onChange={(e) => onStatusChange(p, e.target.value)}
                           style={{
-                            background:
-                              currentStatus === "delivered"
-                                ? `${colors.delivered}18`
-                                : `${colors.wip}18`,
-                            color:
-                              currentStatus === "delivered"
-                                ? colors.delivered
-                                : colors.wip,
-                            border: `1px solid ${
-                              currentStatus === "delivered"
-                                ? `${colors.delivered}44`
-                                : `${colors.wip}44`
-                            }`,
+                            background: `${statusTone(currentStatus)}18`,
+                            color: statusTone(currentStatus),
+                            border: `1px solid ${statusTone(currentStatus)}44`,
                             borderRadius: 8,
                             padding: "3px 6px",
                             fontSize: 11,
@@ -705,6 +705,7 @@ export default function ProjectsTable({
                         >
                           <option value="wip">WIP</option>
                           <option value="delivered">Delivered</option>
+                          <option value="cancelled">Cancelled</option>
                         </select>
                       ) : (
                         <StatusBadge status={currentStatus} compact />

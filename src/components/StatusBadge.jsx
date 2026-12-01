@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Clock3 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock3, XCircle } from "lucide-react";
 import { useTheme } from "../lib/theme";
 
 export default function StatusBadge({ status, compact = false }) {
@@ -6,6 +6,7 @@ export default function StatusBadge({ status, compact = false }) {
   const map = {
     delivered: { c: colors.delivered, l: "Delivered", short: "Delivered", Icon: CheckCircle2, bg: "rgba(31, 157, 99, 0.14)" },
     wip: { c: colors.wip, l: "WIP", short: "WIP", Icon: Clock3, bg: "rgba(217, 161, 23, 0.16)" },
+    cancelled: { c: colors.late, l: "Cancelled", short: "Cancelled", Icon: XCircle, bg: "rgba(226, 75, 74, 0.10)" },
     late: { c: colors.late, l: "Late", short: "Late", Icon: AlertTriangle, bg: "rgba(226, 75, 74, 0.14)" },
   };
   const { c, l, short, Icon, bg } = map[status] || map.wip;

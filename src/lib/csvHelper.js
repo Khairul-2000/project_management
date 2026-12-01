@@ -138,7 +138,11 @@ export function parseCsvToProjects(csvString) {
     if (!name) continue;
 
     const rawStatus = getValue("teamLeadStatus").toLowerCase();
-    const status = rawStatus.includes("deliv") ? "Delivered" : "WIP";
+    const status = rawStatus.includes("deliv")
+      ? "Delivered"
+      : rawStatus.includes("cancel")
+        ? "Cancelled"
+        : "WIP";
     const orderId = getValue("orderId");
     const orderUrl = getValue("orderUrl") || (orderId ? `https://www.fiverr.com/orders/${orderId}/activities` : "");
 

@@ -37,7 +37,7 @@ export default function ProjectFilters({
   // Calculate live counts based on the current dataset
   const counts = useMemo(() => {
     const stack = { All: projects.length };
-    const status = { All: projects.length, delivered: 0, wip: 0 };
+    const status = { All: projects.length, delivered: 0, wip: 0, cancelled: 0 };
     const profile = { All: projects.length };
     const possibility = { All: projects.length, Yes: 0, No: 0 };
 
@@ -185,6 +185,7 @@ export default function ProjectFilters({
             ["All", "All"],
             ["delivered", "Delivered"],
             ["wip", "WIP"],
+            ["cancelled", "Cancelled"],
           ].map(([key, label]) => (
             <button
               key={key}

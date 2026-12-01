@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 import { google } from "googleapis";
 import dotenv from "dotenv";
 import { syncAssignmentsFromProjects } from "./usersStore.js";
+import { readSheetConfig, writeSheetConfig } from "./sheetConfigStore.js";
 import {
   clientProjectHasTeam,
   ensureClientProjectsFromPhases,
@@ -22,22 +23,32 @@ const DIST_DB_PATH = path.resolve(ROOT, "dist/data/projects.json");
 const TOKEN_PATH = path.resolve(ROOT, ".google-tokens.json");
 
 const SCOPES = [
-  "https://www.googleapis.com/auth/spreadsheets.readonly",
+  // Per-file access only: the app can open just the spreadsheets the user picks in Google Picker.
+  // (spreadsheets.readonly would show "See all your Google Sheets spreadsheets".)
+  "https://www.googleapis.com/auth/drive.file",
   "https://www.googleapis.com/auth/userinfo.email",
 ];
 
+// Accepted header names (lowercased, single-spaced) -> project field.
+// Only columns that exist in a tab are applied; missing ones leave system data alone.
 const HEADER_TO_FIELD = {
   "initial data": "date",
+  date: "date",
   "sales person": "salesPerson",
   "profile name": "profile",
   "teams name": "teamName",
+  "team name": "teamName",
   "project name": "projectName",
   "project price": "price",
+  "delivery amount": "price",
+  amount: "price",
+  price: "price",
   "phase name": "phase",
   "order id": "orderId",
   dateline: "dateline",
   "sales status": "salesStatus",
   "team lead status": "teamLeadStatus",
+  "extend count": "sheetExtendCount",
 };
 
 const LOCAL_ONLY_KEYS = [
@@ -60,14 +71,18 @@ function env(name, fallback = "") {
 }
 
 export function getSheetsConfig() {
+  const saved = readSheetConfig();
   return {
     clientId: env("GOOGLE_CLIENT_ID"),
     clientSecret: env("GOOGLE_CLIENT_SECRET"),
     redirectUri: env("GOOGLE_REDIRECT_URI", "http://localhost:8079/api/google/callback"),
-    sheetId: env("GOOGLE_SHEET_ID", "1ha_1ty00uNlMAqPeLe5Rg946IQl5GbYagAS5oRHzseE"),
-    sheetGid: Number(env("GOOGLE_SHEET_GID", "1486932215")),
-    // Match tabs like "STA Aug 2026", "STA July 2026". Empty = use GOOGLE_SHEET_GID only.
-    tabPrefix: env("GOOGLE_SHEET_TAB_PREFIX", "STA"),
+    sheetId: saved.spreadsheetId,
+    sheetName: saved.spreadsheetName,
+    selectedGids: saved.selectedGids,
+    excludedGids: saved.excludedGids,
+    knownGids: saved.knownGids,
+    autoIncludeMonthTabs: saved.autoIncludeMonthTabs,
+    tabPrefix: saved.tabPrefix,
   };
 }
 
@@ -139,15 +154,20 @@ function readJsonFile(filePath, fallback) {
   }
 }
 
+function writeFileAtomic(filePath, content) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, content, "utf8");
+  fs.renameSync(tmp, filePath);
+}
+
 function writeProjectsJson(projects) {
   // Re-seed client teams from final phase teams + stamp clientProjectId
   ensureClientProjectsFromPhases(projects);
   const pretty = JSON.stringify(projects, null, 2) + "\n";
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  fs.writeFileSync(DB_PATH, pretty, "utf8");
+  writeFileAtomic(DB_PATH, pretty);
   try {
-    fs.mkdirSync(path.dirname(DIST_DB_PATH), { recursive: true });
-    fs.writeFileSync(DIST_DB_PATH, pretty, "utf8");
+    writeFileAtomic(DIST_DB_PATH, pretty);
   } catch {
     /* dist may be missing */
   }
@@ -186,10 +206,48 @@ export function getAuthUrl(redirectUri) {
   });
 }
 
+export function hasFileScope(scope) {
+  return String(scope || "").includes("auth/drive.file");
+}
+
+/** Browser settings the Google Picker needs. Project number = leading digits of the OAuth client id. */
+export function getPickerSettings() {
+  const { clientId } = getSheetsConfig();
+  const explicit = env("GOOGLE_PROJECT_NUMBER");
+  return {
+    apiKey: env("GOOGLE_API_KEY"),
+    appId: explicit || (clientId.match(/^(\d+)-/)?.[1] ?? ""),
+  };
+}
+
+/** Short-lived access token for the Picker (super admin only; drive.file scope). */
+export async function getPickerAccessToken() {
+  const stored = loadTokens();
+  if (!stored?.refresh_token && !stored?.access_token) {
+    throw new Error("Google not connected. Open Connect Google first.");
+  }
+  if (!hasFileScope(stored.scope)) {
+    const err = new Error("Reconnect Google to switch to per-file access.");
+    err.code = "SCOPE_MISSING";
+    throw err;
+  }
+  const client = await getAuthedClient();
+  const { token } = await client.getAccessToken();
+  if (!token) throw new Error("Could not get a Google access token");
+  return token;
+}
+
 export async function exchangeCode(code, redirectUri) {
   const client = createOAuthClient(redirectUri);
   const { tokens } = await client.getToken(code);
   client.setCredentials(tokens);
+
+  // Google lets users untick permissions; without this one the app can open nothing.
+  if (!hasFileScope(tokens.scope)) {
+    throw new Error(
+      "Permission missing: tick the box that lets the dashboard access files you choose, then connect again."
+    );
+  }
 
   let email = "";
   try {
@@ -276,27 +334,30 @@ function tabSortKey(title) {
   return year * 100 + month;
 }
 
-function selectTabsToSync(tabs, { tabPrefix, sheetGid }) {
-  const prefix = String(tabPrefix || "").trim().toLowerCase();
-  let selected = [];
-
-  if (prefix) {
-    selected = tabs.filter((t) => t.title.toLowerCase().startsWith(prefix));
-    // Prefer "STA Aug 2026" style monthly tabs; if prefix matches too broadly, keep STA + month/year
-    const monthly = selected.filter((t) => tabSortKey(t.title) > 0);
-    if (monthly.length) selected = monthly;
-  }
-
-  if (!selected.length && Number.isFinite(sheetGid)) {
-    const byGid = tabs.find((t) => t.gid === Number(sheetGid));
-    if (byGid) selected = [byGid];
-  }
-
-  // Newest month first so duplicates keep the freshest row
-  return selected.sort((a, b) => tabSortKey(b.title) - tabSortKey(a.title) || a.index - b.index);
+/** "Nov 2026" or "STA Nov 2026" — a plain month tab (not "WIP Nov 2026", "Member", ...). */
+function isMonthTab(title) {
+  const m = String(title).trim().match(/^(?:STA\s+)?([A-Za-z]+)\s+(\d{4})$/i);
+  return Boolean(m && MONTH_INDEX[m[1].toLowerCase()]);
 }
 
-function mapValuesToProjects(values, sheetTitle) {
+function selectTabsToSync(tabs, config) {
+  const selected = new Set((config.selectedGids || []).map(Number));
+  const excluded = new Set((config.excludedGids || []).map(Number));
+  const prefix = String(config.tabPrefix || "").trim().toLowerCase();
+
+  const chosen = tabs.filter((t) => {
+    if (excluded.has(t.gid)) return false;
+    if (selected.has(t.gid)) return true;
+    if (config.autoIncludeMonthTabs && isMonthTab(t.title)) return true;
+    if (prefix && t.title.toLowerCase().startsWith(prefix) && tabSortKey(t.title) > 0) return true;
+    return false;
+  });
+
+  // Newest month first so duplicates keep the freshest row
+  return chosen.sort((a, b) => tabSortKey(b.title) - tabSortKey(a.title) || a.index - b.index);
+}
+
+function mapValuesToProjects(values, sheetTitle, sheetGid) {
   if (!values?.length) return [];
   const headerIndex = buildHeaderIndex(values[0]);
   if (headerIndex.projectName == null) {
@@ -312,7 +373,7 @@ function mapValuesToProjects(values, sheetTitle) {
     if (!row.some((c) => String(c || "").trim())) continue;
     const item = mapSheetRow(row, headerIndex);
     if (item) {
-      mapped.push({ ...item, sheetTab: sheetTitle });
+      mapped.push({ ...item, sheetTab: sheetTitle, sheetGid });
     }
   }
   return mapped;
@@ -417,87 +478,150 @@ function dedupeExistingPhases(existing) {
 function mapSheetRow(row, index) {
   const orderRaw = cell(row, index, "orderId");
   const orderId = extractOrderId(orderRaw);
-  const phase = cell(row, index, "phase");
   const projectName = cell(row, index, "projectName");
-  const date = cell(row, index, "date");
 
   if (!projectName && !orderId) return null;
+  // Header row repeated inside the data
+  if (projectName.toLowerCase() === "project name") return null;
 
-  const orderUrl = orderId
-    ? orderRaw.includes("fiverr.com")
-      ? orderRaw
-      : `https://www.fiverr.com/orders/${orderId}/activities`
-    : "";
+  const has = (field) => index[field] != null;
+  const out = { projectName };
 
-  return {
-    date,
-    salesPerson: cell(row, index, "salesPerson"),
-    profile: cell(row, index, "profile"),
-    teamName: cell(row, index, "teamName"),
-    projectName,
-    price: parsePrice(cell(row, index, "price")),
-    phase,
-    stack: deriveStack(phase),
-    orderId,
-    orderUrl,
-    dateline: cell(row, index, "dateline"),
-    salesStatus: cell(row, index, "salesStatus") || "WIP",
-    teamLeadStatus: normalizeStatus(cell(row, index, "teamLeadStatus")),
-  };
+  // Only columns that exist in this tab are returned; absent ones keep system values.
+  if (has("orderId")) {
+    out.orderId = orderId;
+    out.orderUrl = orderId
+      ? orderRaw.includes("fiverr.com")
+        ? orderRaw
+        : `https://www.fiverr.com/orders/${orderId}/activities`
+      : "";
+  }
+  if (has("date")) out.date = cell(row, index, "date");
+  if (has("salesPerson")) out.salesPerson = cell(row, index, "salesPerson");
+  if (has("profile")) out.profile = cell(row, index, "profile");
+  if (has("teamName")) out.teamName = cell(row, index, "teamName");
+  if (has("price")) out.price = parsePrice(cell(row, index, "price"));
+  if (has("phase")) {
+    out.phase = cell(row, index, "phase");
+    out.stack = deriveStack(out.phase);
+  }
+  if (has("dateline")) out.dateline = cell(row, index, "dateline");
+  if (has("salesStatus")) out.salesStatus = normalizeStatus(cell(row, index, "salesStatus"));
+  if (has("teamLeadStatus")) out.teamLeadStatus = normalizeStatus(cell(row, index, "teamLeadStatus"));
+  if (has("sheetExtendCount")) {
+    const n = Number(cell(row, index, "sheetExtendCount"));
+    if (Number.isFinite(n)) out.sheetExtendCount = n;
+  }
+  return out;
 }
 
 function normalizeStatus(value) {
   const raw = String(value || "").trim();
   if (!raw) return "WIP";
-  if (raw.toLowerCase() === "delivered") return "Delivered";
-  if (raw.toLowerCase() === "wip") return "WIP";
+  const lower = raw.toLowerCase();
+  if (lower === "delivered") return "Delivered";
+  if (lower === "wip") return "WIP";
+  if (lower === "cancelled" || lower === "canceled") return "Cancelled";
   return raw;
 }
 
-function mergeProjects(sheetRows, existing) {
-  const existingDeduped = dedupeExistingPhases(existing);
+function isSheetOwned(p) {
+  return p?.source === "sheet" || (!p?.source && String(p?.id || "").startsWith("sheet-"));
+}
+
+function closedStatusOf(value) {
+  const v = String(value || "").trim().toLowerCase();
+  if (v === "delivered") return "Delivered";
+  if (v === "cancelled" || v === "canceled") return "Cancelled";
+  return "";
+}
+
+/**
+ * Upsert sheet rows into the existing list. NOTHING is ever removed:
+ *  - matched rows get only the sheet columns that exist in the tab
+ *  - new rows are added with defaults
+ *  - every other row (manual or no longer in the sheet) is kept untouched
+ * Sheet rows that vanished from a successfully-read tab get `sheetMissing`.
+ */
+function mergeProjects(sheetRows, existing, syncedGids) {
+  const existingDeduped = dedupeExistingPhases(existing).map((p) => ({
+    ...p,
+    source: p.source || (isSheetOwned(p) ? "sheet" : "manual"),
+  }));
   const byKey = new Map();
   for (const p of existingDeduped) byKey.set(matchKey(p), p);
 
-  // Ensure parent client projects exist for sheet + existing names
   ensureClientProjectsFromPhases([...existingDeduped, ...sheetRows]);
   const clientByKey = getClientProjectMap();
 
-  return sheetRows.map((mapped) => {
+  const stats = { added: 0, updated: 0, unchanged: 0, missing: 0 };
+  const touched = new Set();
+  const nowIso = new Date().toISOString();
+
+  const mergedSheetRows = sheetRows.map((mapped) => {
     const key = matchKey(mapped);
     const prev = byKey.get(key);
+    if (prev) touched.add(prev);
     const nameKey = projectNameKey(mapped.projectName);
     const parent = clientByKey.get(nameKey);
-    const orderId = extractOrderId(mapped.orderId || mapped.orderUrl);
+    const orderId = extractOrderId(mapped.orderId || mapped.orderUrl || prev?.orderId);
     const id = prev?.id?.includes("#") && orderId
       ? `sheet-${orderId}`
       : prev?.id || (orderId ? `sheet-${orderId}` : `sheet-${stableHash(key)}`);
 
-    const next = {
-      ...mapped,
-      id,
-      orderId: orderId || mapped.orderId,
-      clientProjectId: parent?.id || "",
-      teamLeadStatus: mapped.teamLeadStatus || "WIP",
-      supervisor: prev?.supervisor || "",
-      shift: prev?.shift || "Day",
-      possibility: prev?.possibility || "No",
-      teamMembers: prev?.teamMembers,
-      subtasks: prev?.subtasks,
-      notes: prev?.notes ?? "",
-      membersRaw: prev?.membersRaw || "",
-    };
+    let next;
+    if (prev) {
+      // Existing row: overlay only the sheet columns that came through
+      next = { ...prev, ...mapped, id, source: prev.source || "sheet" };
+      if (orderId) next.orderId = orderId;
+      // Team Lead Status is system-owned unless the sheet has that column.
+      // With only a Sales Status column, a *transition* to Delivered/Cancelled is applied once.
+      // `sheetStatusSeen` remembers what the sheet last said, so a status you change in the
+      // dashboard afterwards is never re-applied. Cancelled is also adopted on first sight.
+      if (mapped.teamLeadStatus === undefined && mapped.salesStatus !== undefined) {
+        const was = closedStatusOf(prev.salesStatus);
+        const now = closedStatusOf(mapped.salesStatus);
+        const seen = prev.sheetStatusSeen || "";
+        if (now && now !== seen && (now !== was || now === "Cancelled")) {
+          next.teamLeadStatus = now;
+        }
+        if (now) next.sheetStatusSeen = now;
+        else delete next.sheetStatusSeen;
+      }
+    } else {
+      const seeded = closedStatusOf(mapped.salesStatus);
+      next = {
+        date: "",
+        salesPerson: "",
+        profile: "",
+        teamName: "",
+        price: 0,
+        phase: "",
+        stack: "Other",
+        orderUrl: "",
+        dateline: "",
+        salesStatus: "WIP",
+        ...mapped,
+        id,
+        source: "sheet",
+        orderId: orderId || mapped.orderId || "",
+        teamLeadStatus: mapped.teamLeadStatus || seeded || "WIP",
+        ...(mapped.teamLeadStatus === undefined && seeded ? { sheetStatusSeen: seeded } : {}),
+        supervisor: "",
+        shift: "Day",
+        possibility: "No",
+        teamMembers: [],
+        subtasks: defaultSubtasks(),
+        notes: "",
+        membersRaw: "",
+      };
+    }
 
-    if (!next.teamMembers) {
-      next.teamMembers = [];
-    }
-    if (!next.subtasks) {
-      next.subtasks = defaultSubtasks();
-    }
-
-    for (const k of LOCAL_ONLY_KEYS) {
-      if (prev?.[k] !== undefined) next[k] = prev[k];
-    }
+    delete next.sheetMissing;
+    delete next.sheetMissingAt;
+    next.clientProjectId = parent?.id || prev?.clientProjectId || "";
+    if (!next.teamMembers) next.teamMembers = [];
+    if (!next.subtasks) next.subtasks = defaultSubtasks();
 
     // Keep admin-corrected department across sheet sync
     if (prev?.stackLocked && prev?.stack) {
@@ -512,12 +636,25 @@ function mergeProjects(sheetRows, existing) {
       Object.assign(next, applied);
     }
 
-    if (!next.clientProjectId && parent?.id) {
-      next.clientProjectId = parent.id;
-    }
-
+    if (!prev) stats.added += 1;
+    else if (JSON.stringify(prev) !== JSON.stringify(next)) stats.updated += 1;
+    else stats.unchanged += 1;
     return next;
   });
+
+  // Keep every row the sheet did not touch. Flag sheet rows that disappeared.
+  const gids = new Set((syncedGids || []).map(Number));
+  const leftovers = existingDeduped
+    .filter((p) => !touched.has(p))
+    .map((p) => {
+      if (isSheetOwned(p) && p.sheetGid != null && gids.has(Number(p.sheetGid))) {
+        stats.missing += 1;
+        return p.sheetMissing ? p : { ...p, sheetMissing: true, sheetMissingAt: nowIso };
+      }
+      return p;
+    });
+
+  return { projects: [...mergedSheetRows, ...leftovers], stats };
 }
 
 export function getGoogleStatus() {
@@ -530,31 +667,39 @@ export function getGoogleStatus() {
     connected,
     email: tokens?.email || "",
     lastSyncAt: tokens?.lastSyncAt || null,
+    lastError: syncState.lastError,
+    autoSyncEnabled: Boolean(syncState.timer),
+    // false = still on the old "all spreadsheets" permission (reconnect to narrow it)
+    scopeOk: hasFileScope(tokens?.scope),
+    pickerReady: Boolean(getPickerSettings().apiKey && getPickerSettings().appId),
     sheetId: cfg.sheetId,
-    sheetGid: cfg.sheetGid,
+    sheetName: cfg.sheetName,
+    selectedGids: cfg.selectedGids,
+    autoIncludeMonthTabs: cfg.autoIncludeMonthTabs,
     tabPrefix: cfg.tabPrefix,
   };
 }
 
-export async function syncProjectsFromSheet() {
-  const { sheetId, sheetGid, tabPrefix } = getSheetsConfig();
-  if (!sheetId) throw new Error("Missing GOOGLE_SHEET_ID in .env");
+async function runSync() {
+  const config = getSheetsConfig();
+  const { sheetId } = config;
+  if (!sheetId) throw new Error("No spreadsheet configured. Set GOOGLE_SHEET_ID or choose one in settings.");
 
   const auth = await getAuthedClient();
   const sheets = google.sheets({ version: "v4", auth });
   const tabs = await listSheetTabs(sheets, sheetId);
-  const selected = selectTabsToSync(tabs, { tabPrefix, sheetGid });
+  const selected = selectTabsToSync(tabs, config);
 
   if (!selected.length) {
     const available = tabs.map((t) => t.title).join(", ") || "(none)";
-    throw new Error(
-      `No tabs matched prefix "${tabPrefix || "(none)"}" or gid ${sheetGid}. Available: ${available}`
-    );
+    throw new Error(`No tabs selected for sync. Available tabs: ${available}`);
   }
 
   const allMapped = [];
   const syncedTitles = [];
+  const syncedGids = [];
   const errors = [];
+  let skipped = 0;
 
   for (const tab of selected) {
     try {
@@ -563,23 +708,28 @@ export async function syncProjectsFromSheet() {
         range: `${quoteSheetTitle(tab.title)}!A:Z`,
         majorDimension: "ROWS",
       });
-      const rows = mapValuesToProjects(res.data.values || [], tab.title);
+      const values = res.data.values || [];
+      const rows = mapValuesToProjects(values, tab.title, tab.gid);
+      skipped += Math.max(0, values.length - 1 - rows.length);
       allMapped.push(...rows);
       syncedTitles.push(tab.title);
+      syncedGids.push(tab.gid);
     } catch (err) {
       errors.push(`${tab.title}: ${err.message}`);
     }
   }
 
   if (!syncedTitles.length) {
-    throw new Error(`Failed to read STA tabs. ${errors.join(" | ")}`);
+    throw new Error(`Failed to read tabs. ${errors.join(" | ")}`);
   }
 
   const mapped = dedupeMappedRows(allMapped);
   const existing = readJsonFile(DB_PATH, []);
   const existingList = Array.isArray(existing) ? existing : [];
-  const merged = mergeProjects(mapped, existingList);
-  writeProjectsJson(merged);
+  const { projects: merged, stats } = mergeProjects(mapped, existingList, syncedGids);
+
+  const changed = JSON.stringify(merged) !== JSON.stringify(existingList);
+  if (changed) writeProjectsJson(merged);
 
   const lastSyncAt = new Date().toISOString();
   saveTokens({ lastSyncAt });
@@ -591,5 +741,108 @@ export async function syncProjectsFromSheet() {
     sheetTitle: syncedTitles.join(", "),
     sheetTitles: syncedTitles,
     tabErrors: errors,
+    stats: { ...stats, skipped },
+    changed,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Single-flight sync: manual clicks, the browser and the timer share one run.
+// ---------------------------------------------------------------------------
+let inflight = null;
+const syncState = { lastError: "", lastAutoAt: null, timer: null };
+
+export function syncProjectsFromSheet() {
+  if (inflight) return inflight;
+  inflight = runSync()
+    .then((result) => {
+      syncState.lastError = "";
+      return result;
+    })
+    .catch((err) => {
+      syncState.lastError = err.message || "Sync failed";
+      throw err;
+    })
+    .finally(() => {
+      inflight = null;
+    });
+  return inflight;
+}
+
+export function getSyncState() {
+  return {
+    syncing: Boolean(inflight),
+    lastError: syncState.lastError,
+    autoSyncEnabled: Boolean(syncState.timer),
+    lastAutoAt: syncState.lastAutoAt,
+  };
+}
+
+/** Background sync so data stays fresh even when nobody has the dashboard open. */
+export function startAutoSync() {
+  if (syncState.timer) return;
+  const ms = Number(env("AUTO_SYNC_MS", "120000"));
+  if (!Number.isFinite(ms) || ms < 15000) return; // 0 / tiny = disabled
+  const tick = async () => {
+    try {
+      if (!isGoogleConfigured()) return;
+      const tokens = loadTokens();
+      if (!tokens?.refresh_token && !tokens?.access_token) return;
+      if (!getSheetsConfig().sheetId) return;
+      await syncProjectsFromSheet();
+      syncState.lastAutoAt = new Date().toISOString();
+    } catch (err) {
+      console.error("[sheets] auto-sync failed:", err.message);
+    }
+  };
+  syncState.timer = setInterval(tick, ms);
+  syncState.timer.unref?.();
+  setTimeout(tick, 5000).unref?.();
+}
+
+export function parseSpreadsheetId(input) {
+  const raw = String(input || "").trim();
+  if (!raw) return "";
+  const m = raw.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+  if (m) return m[1];
+  return /^[a-zA-Z0-9_-]{20,}$/.test(raw) ? raw : "";
+}
+
+/** Live tab list for a spreadsheet, with what would sync and what is new. */
+export async function inspectSpreadsheet(spreadsheetId) {
+  const config = getSheetsConfig();
+  const id = spreadsheetId || config.sheetId;
+  if (!id) throw new Error("No spreadsheet configured");
+  const auth = await getAuthedClient();
+  const sheets = google.sheets({ version: "v4", auth });
+  const meta = await sheets.spreadsheets.get({
+    spreadsheetId: id,
+    fields: "properties.title,sheets.properties(sheetId,title,index)",
+  });
+  const tabs = (meta.data.sheets || [])
+    .map((s) => ({
+      gid: Number(s.properties?.sheetId),
+      title: String(s.properties?.title || "").trim(),
+      index: Number(s.properties?.index ?? 0),
+    }))
+    .filter((t) => t.title);
+  const sameSheet = id === config.sheetId;
+  const effective = sameSheet ? config : { ...config, selectedGids: [], excludedGids: [], knownGids: [] };
+  const willSync = new Set(selectTabsToSync(tabs, effective).map((t) => t.gid));
+  return {
+    spreadsheetId: id,
+    title: meta.data.properties?.title || "",
+    tabs: tabs.map((t) => ({
+      ...t,
+      isMonthTab: isMonthTab(t.title),
+      willSync: willSync.has(t.gid),
+      selected: effective.selectedGids.includes(t.gid),
+      excluded: effective.excludedGids.includes(t.gid),
+      isNew: sameSheet && effective.knownGids.length > 0 && !effective.knownGids.includes(t.gid),
+    })),
+  };
+}
+
+export function saveSheetSettings(patch) {
+  return writeSheetConfig(patch);
 }

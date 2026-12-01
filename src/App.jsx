@@ -21,6 +21,7 @@ import DashboardAlerts from "./components/DashboardAlerts";
 import AnalyticsDashboard from "./components/AnalyticsDashboard";
 import UserProfile from "./components/UserProfile";
 import HeroMetricStrip from "./components/HeroMetricStrip";
+import SheetSettingsModal from "./components/SheetSettingsModal";
 import AgentChatModal, { SparkleAvatar } from "./components/AgentChatModal";
 import { Sparkles, Cpu } from "lucide-react";
 import {
@@ -89,6 +90,7 @@ export default function Dashboard() {
   const [saveState, setSaveState] = useState("");
   const [googleStatus, setGoogleStatus] = useState(null);
   const [syncing, setSyncing] = useState(false);
+  const [sheetSettingsOpen, setSheetSettingsOpen] = useState(false);
   const [stackFilter, setStackFilter] = useState("All");
   const [profileFilter, setProfileFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
@@ -251,10 +253,15 @@ export default function Dashboard() {
         : result.sheetTitle
           ? 1
           : 0;
+      const st = result.stats;
+      const detail = st
+        ? ` (+${st.added} new, ${st.updated} updated${st.missing ? `, ${st.missing} missing from sheet` : ""})`
+        : "";
+      const tabNote = result.tabErrors?.length ? ` — ${result.tabErrors.length} tab error(s): ${result.tabErrors[0]}` : "";
       setSaveState(
-        tabs > 1
+        (tabs > 1
           ? `Synced ${result.count} rows from ${tabs} tabs`
-          : `Synced ${result.count} rows from Sheets`
+          : `Synced ${result.count} rows from Sheets`) + detail + tabNote
       );
       return result;
     } catch (err) {
@@ -383,8 +390,19 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!isAdmin || !googleStatus?.connected) return undefined;
-    const id = setInterval(() => {
-      runSheetSync({ silent: true }).catch(() => {});
+    // The server syncs on its own timer; the browser just pulls the latest copy.
+    const id = setInterval(async () => {
+      try {
+        const [{ projects: rows }, status] = await Promise.all([
+          loadProjectsFromDb(),
+          getGoogleStatus().catch(() => null),
+        ]);
+        setProjects((prev) => (JSON.stringify(prev) === JSON.stringify(rows) ? prev : rows));
+        if (status) setGoogleStatus(status);
+        refreshClientProjects().catch(() => {});
+      } catch {
+        /* keep current data */
+      }
     }, SHEETS_POLL_MS);
     return () => clearInterval(id);
   }, [isAdmin, googleStatus?.connected]);
@@ -412,7 +430,8 @@ export default function Dashboard() {
     }
     try {
       setSaveState("Saving…");
-      await saveProjectsToDb(nextProjects);
+      const saved = await saveProjectsToDb(nextProjects);
+      if (saved?.rebased) setProjects(saved.projects);
       // Phase team edits roll up into client projects on the server
       await refreshClientProjects().catch(() => {});
       setSaveState("Saved changes");
@@ -424,8 +443,15 @@ export default function Dashboard() {
   }
 
 
+  function normalizeStatusLabel(value) {
+    const v = String(value || "").trim().toLowerCase();
+    if (v === "delivered") return "Delivered";
+    if (v === "cancelled" || v === "canceled") return "Cancelled";
+    return "WIP";
+  }
+
   function handleInlineStatusChange(project, nextStatus) {
-    const status = nextStatus.toLowerCase() === "delivered" ? "Delivered" : "WIP";
+    const status = normalizeStatusLabel(nextStatus);
     const updated = {
       ...project,
       teamLeadStatus: status,
@@ -436,7 +462,7 @@ export default function Dashboard() {
 
   function handleBulkUpdateStatus(ids, status) {
     const idSet = new Set(ids);
-    const formattedStatus = status.toLowerCase() === "delivered" ? "Delivered" : "WIP";
+    const formattedStatus = normalizeStatusLabel(status);
     const next = projects.map((p) => {
       if (idSet.has(p.id)) {
         return {
@@ -544,12 +570,18 @@ export default function Dashboard() {
     });
   }, [monthFilteredProjects, stackFilter, profileFilter, statusFilter, possibilityFilter, searchQuery]);
 
+  // Cancelled orders stay in the table but never count toward workload / revenue.
+  const activeMonthProjects = useMemo(
+    () => monthFilteredProjects.filter((p) => statusOf(p) !== "cancelled"),
+    [monthFilteredProjects]
+  );
+
   const kpis = useMemo(() => {
-    const total = monthFilteredProjects.length;
-    const totalValue = monthFilteredProjects.reduce((s, p) => s + Number(p.price || 0), 0);
-    const delivered = monthFilteredProjects.filter((p) => statusOf(p) === "delivered");
-    const wip = monthFilteredProjects.filter((p) => statusOf(p) === "wip");
-    const possible = monthFilteredProjects.filter((p) => normalizePossibility(p.possibility) === "Yes");
+    const total = activeMonthProjects.length;
+    const totalValue = activeMonthProjects.reduce((s, p) => s + Number(p.price || 0), 0);
+    const delivered = activeMonthProjects.filter((p) => statusOf(p) === "delivered");
+    const wip = activeMonthProjects.filter((p) => statusOf(p) === "wip");
+    const possible = activeMonthProjects.filter((p) => normalizePossibility(p.possibility) === "Yes");
     return {
       total,
       totalValue,
@@ -560,11 +592,11 @@ export default function Dashboard() {
       possibleCount: possible.length,
       possibleValue: possible.reduce((s, p) => s + Number(p.price || 0), 0),
     };
-  }, [monthFilteredProjects]);
+  }, [activeMonthProjects]);
 
   const byStack = useMemo(() => {
     return STACKS.map((s) => {
-      const rows = monthFilteredProjects.filter((p) => getProjectStack(p) === s);
+      const rows = activeMonthProjects.filter((p) => getProjectStack(p) === s);
       const delivered = rows.filter((p) => statusOf(p) === "delivered").length;
       const wip = rows.filter((p) => statusOf(p) === "wip").length;
       const value = rows.reduce((s2, p) => s2 + Number(p.price || 0), 0);
@@ -578,7 +610,7 @@ export default function Dashboard() {
         pct: rows.length ? Math.round((delivered / rows.length) * 100) : 0,
       };
     }).filter((d) => d.total > 0);
-  }, [monthFilteredProjects]);
+  }, [activeMonthProjects]);
 
   const allProfiles = useMemo(() => {
     return extractProfiles(projects);
@@ -588,7 +620,7 @@ export default function Dashboard() {
     const map = new Map();
 
     // 1. Gather all profiles from projects in the active timeframe
-    for (const p of monthFilteredProjects) {
+    for (const p of activeMonthProjects) {
       const pf = String(p.profile || "").trim();
       if (!pf) continue;
       if (!map.has(pf)) {
@@ -625,7 +657,7 @@ export default function Dashboard() {
       if (b.value !== a.value) return b.value - a.value;
       return a.name.localeCompare(b.name);
     });
-  }, [monthFilteredProjects, allProfiles]);
+  }, [activeMonthProjects, allProfiles]);
 
   const statusPie = useMemo(
     () => [
@@ -637,14 +669,14 @@ export default function Dashboard() {
 
   const timeline = useMemo(() => {
     const map = {};
-    monthFilteredProjects.forEach((p) => {
+    activeMonthProjects.forEach((p) => {
       const key = p.date || "unknown";
       map[key] = (map[key] || 0) + 1;
     });
     return Object.entries(map)
       .sort((a, b) => new Date(a[0]) - new Date(b[0]))
       .map(([date, count]) => ({ date, count }));
-  }, [monthFilteredProjects]);
+  }, [activeMonthProjects]);
 
   function openAdd() {
     setForm({
@@ -878,6 +910,14 @@ export default function Dashboard() {
         />
       ) : null}
 
+      {sheetSettingsOpen ? (
+        <SheetSettingsModal
+          canEdit={isSuperAdmin(currentUser)}
+          onClose={() => setSheetSettingsOpen(false)}
+          onSaved={() => runSheetSync({ silent: true }).catch(() => {})}
+        />
+      ) : null}
+
       <div style={{ display: "flex", minHeight: "100vh", alignItems: "stretch" }}>
         <AppSidebar
           collapsed={sidebarCollapsed}
@@ -934,6 +974,7 @@ export default function Dashboard() {
             setActiveClientProjectId(null);
             window.location.hash = "";
           }}
+          onOpenSheetSettings={() => setSheetSettingsOpen(true)}
           onSync={() => runSheetSync().catch(() => {})}
           onConnectGoogle={() => {
             window.location.href = getGoogleAuthUrl();
@@ -1161,7 +1202,7 @@ export default function Dashboard() {
                   marginBottom: 16,
                 }}
               >
-                <StackWorkload byStack={byStack} projects={monthFilteredProjects} />
+                <StackWorkload byStack={byStack} projects={activeMonthProjects} />
                 <ProfileWorkload
                   byProfile={byProfile}
                   onSelectProfile={(pf) => setProfileFilter((curr) => curr === pf ? "All" : pf)}

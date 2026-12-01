@@ -431,6 +431,7 @@ export function isDatelineOverdue(project) {
 export function statusOf(p) {
   const lead = String(p.teamLeadStatus || "").trim().toLowerCase();
   if (lead === "delivered") return "delivered";
+  if (lead === "cancelled" || lead === "canceled") return "cancelled";
   // Order Late / overdue = still in process → WIP (schedule urgency stays on dateline / days left)
   return "wip";
 }

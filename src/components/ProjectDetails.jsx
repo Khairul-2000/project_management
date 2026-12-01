@@ -416,6 +416,7 @@ export default function ProjectDetails({
       delivered: { c: COLORS.delivered, l: "Delivered", Icon: CheckCircle2 },
       wip: { c: COLORS.wip, l: "WIP", Icon: Clock3 },
       late: { c: COLORS.late, l: "Late", Icon: AlertTriangle },
+      cancelled: { c: COLORS.late, l: "Cancelled", Icon: AlertTriangle },
     };
     const { c, l, Icon } = map[status] || map.wip;
     return (
@@ -1224,6 +1225,7 @@ export default function ProjectDetails({
                 >
                   <option value="WIP">WIP</option>
                   <option value="Delivered">Delivered</option>
+                  <option value="Cancelled">Cancelled</option>
                 </select>
               </div>
 
@@ -1250,6 +1252,7 @@ export default function ProjectDetails({
                 >
                   <option value="WIP">WIP</option>
                   <option value="Delivered">Delivered</option>
+                  <option value="Cancelled">Cancelled</option>
                 </select>
               </div>
             </div>

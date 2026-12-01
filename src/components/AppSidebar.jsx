@@ -6,6 +6,7 @@ import {
   Users,
   RefreshCw,
   Link2,
+  Table2,
   Download,
   Upload,
   Sun,
@@ -135,6 +136,7 @@ export default function AppSidebar({
   onOpenProfile,
   onSync,
   onConnectGoogle,
+  onOpenSheetSettings,
   onExport,
   onImport,
   onLogout,
@@ -481,6 +483,17 @@ export default function AppSidebar({
                 onClick={() => go(onConnectGoogle)}
                 title={connected ? "Reconnect Google Sheets OAuth" : "Connect Google Sheets OAuth"}
                 tint={colors.wip}
+              />
+            ) : null}
+
+            {/* Spreadsheet + tab selection */}
+            {canSync && (configured || connected) ? (
+              <NavButton
+                icon={Table2}
+                label="Sheet settings"
+                showLabel={showLabel}
+                onClick={() => go(onOpenSheetSettings)}
+                title="Choose the spreadsheet and tabs to sync"
               />
             ) : null}
 

@@ -9,6 +9,39 @@ import {
 
 const opts = { credentials: "include", cache: "no-store" };
 
+// Last server revision + the rows as the server last gave them (base for rebasing edits)
+let lastRev = "";
+let baseById = new Map();
+
+function rememberBase(rows, rev) {
+  if (rev) lastRev = rev;
+  baseById = new Map(rows.map((p) => [String(p.id), JSON.stringify(p)]));
+}
+
+/**
+ * 3-way merge after a stale write: keep rows the user edited, take everything else
+ * from the server (so a background sync is never overwritten by an old browser copy).
+ */
+export function rebaseProjects(clientRows, serverRows, base = baseById) {
+  const clientById = new Map(clientRows.map((p) => [String(p.id), p]));
+  const serverIds = new Set(serverRows.map((p) => String(p.id)));
+  const out = [];
+  for (const s of serverRows) {
+    const id = String(s.id);
+    const c = clientById.get(id);
+    if (!c) {
+      if (!base.has(id)) out.push(s); // new on server (e.g. synced) -> keep
+      continue; // user deleted it
+    }
+    out.push(JSON.stringify(c) !== base.get(id) ? c : s);
+  }
+  for (const c of clientRows) {
+    const id = String(c.id);
+    if (!serverIds.has(id) && JSON.stringify(c) !== base.get(id)) out.push(c); // user-added/edited
+  }
+  return out;
+}
+
 export async function loadProjectsFromDb() {
   try {
     const res = await fetch("/api/projects", opts);
@@ -20,6 +53,7 @@ export async function loadProjectsFromDb() {
     if (res.ok) {
       const data = await res.json();
       const normalized = normalizeProjects(data);
+      rememberBase(normalized, res.headers.get("X-Projects-Rev"));
       // Keep client storage in sync for offline/client fallback
       saveClientProjects(normalized).catch(() => {});
       return { projects: normalized, canWrite: true };
@@ -39,25 +73,48 @@ export async function loadProjectsFromDb() {
   }
 }
 
+async function putProjects(rows) {
+  return fetch("/api/projects", {
+    ...opts,
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      ...(lastRev ? { "If-Match": lastRev } : {}),
+    },
+    body: JSON.stringify(rows, null, 2),
+  });
+}
+
+/** Returns { projects, rebased } — rebased=true when a newer server copy was merged in. */
 export async function saveProjectsToDb(projects) {
-  const normalized = normalizeProjects(projects);
+  let normalized = normalizeProjects(projects);
+  let rebased = false;
   // Always update client storage
   await saveClientProjects(normalized);
 
   try {
-    const res = await fetch("/api/projects", {
-      ...opts,
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(normalized, null, 2),
-    });
+    let res = await putProjects(normalized);
+    if (res.status === 409) {
+      const latest = await fetch("/api/projects", opts);
+      if (latest.ok) {
+        const serverRows = normalizeProjects(await latest.json());
+        normalized = rebaseProjects(normalized, serverRows);
+        rebased = true;
+        lastRev = latest.headers.get("X-Projects-Rev") || "";
+        res = await putProjects(normalized);
+      }
+    }
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || "Failed to save database to server");
     }
+    const data = await res.json().catch(() => ({}));
+    rememberBase(normalized, data.rev || res.headers.get("X-Projects-Rev"));
+    if (rebased) await saveClientProjects(normalized);
   } catch (err) {
     console.warn("[db] Server save failed, saved to client storage:", err.message);
   }
+  return { projects: normalized, rebased };
 }
 
 export async function getGoogleStatus() {
@@ -100,6 +157,8 @@ export async function syncFromSheets() {
       count: data.count ?? normalized.length,
       sheetTitle: data.sheetTitle || "",
       sheetTitles: Array.isArray(data.sheetTitles) ? data.sheetTitles : [],
+      tabErrors: Array.isArray(data.tabErrors) ? data.tabErrors : [],
+      stats: data.stats || null,
     };
   }
   const data = await res.json().catch(() => ({}));
@@ -166,4 +225,44 @@ export async function patchClientProject(id, payload) {
     }
     throw new Error(err.message || "Failed to update client project");
   }
+}
+
+// ---- Sheet settings (spreadsheet + tab selection) ----
+
+async function jsonOrThrow(res, fallback) {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || fallback);
+  return data;
+}
+
+export async function getSheetConfig() {
+  return jsonOrThrow(await fetch("/api/sheets/config", opts), "Could not load sheet settings");
+}
+
+export async function getSheetTabs(spreadsheet) {
+  const q = spreadsheet ? `?id=${encodeURIComponent(spreadsheet)}` : "";
+  return jsonOrThrow(await fetch(`/api/sheets/tabs${q}`, opts), "Could not read the spreadsheet");
+}
+
+export async function saveSheetConfig(payload) {
+  return jsonOrThrow(
+    await fetch("/api/sheets/config", {
+      ...opts,
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+    "Could not save sheet settings"
+  );
+}
+
+export async function getPickerConfig() {
+  const res = await fetch("/api/sheets/picker", opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || "Google Picker is not available");
+    err.code = data.code;
+    throw err;
+  }
+  return data;
 }

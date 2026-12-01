@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus, X, Search, Check, FolderKanban, Shield, User, Trash2 } from "lucide-react";
+import { Plus, X, Search, Check, FolderKanban, Shield, User, Trash2, ExternalLink } from "lucide-react";
 import { useTheme } from "../lib/theme";
 import { createUser, deleteUser, listUsers, patchUser, syncAssignmentsFromProjects } from "../lib/auth";
 import { isAdminRole, isSuperAdmin, canDeleteUsers, roleLabel, roleBadgeColor } from "../lib/roles";
 import { GitHubIcon, GitLabIcon } from "./GitIcons";
 import { saveStoredUsers } from "../lib/clientStorage";
 
-export default function UsersAdmin({ projects = [], clientProjects = [], currentUser }) {
+export default function UsersAdmin({ projects = [], clientProjects = [], currentUser, onOpenPhase }) {
   const { colors, card } = useTheme();
   const [users, setUsers] = useState([]);
   const [error, setError] = useState("");
@@ -28,6 +28,23 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
   // Assign projects modal state
   const [assigningUser, setAssigningUser] = useState(null);
   const [assignSearch, setAssignSearch] = useState("");
+  const [assignShowAll, setAssignShowAll] = useState(false);
+  // Snapshot of the ids listed in "assigned only" view, so unchecking a row doesn't make it vanish instantly
+  const [assignVisibleIds, setAssignVisibleIds] = useState(() => new Set());
+
+  function openAssignModal(user) {
+    setAssigningUser(user);
+    setAssignSearch("");
+    setAssignShowAll(false);
+    setAssignVisibleIds(new Set((user.assignedProjectIds || []).map(String)));
+  }
+
+  function setAssignMode(showAll) {
+    setAssignShowAll(showAll);
+    if (!showAll && assigningUser) {
+      setAssignVisibleIds(new Set((assigningUser.assignedProjectIds || []).map(String)));
+    }
+  }
   const [resetPassword, setResetPassword] = useState({});
   const [syncingAssignments, setSyncingAssignments] = useState(false);
 
@@ -429,7 +446,7 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
                         ) : (
                           <button
                             type="button"
-                            onClick={() => setAssigningUser(u)}
+                            onClick={() => openAssignModal(u)}
                             style={{
                               display: "inline-flex",
                               alignItems: "center",
@@ -754,6 +771,32 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
               </div>
             </div>
 
+            {/* View toggle: assigned only vs all projects */}
+            <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+              {[
+                { key: false, label: `Assigned (${(assigningUser.assignedProjectIds || []).length})` },
+                { key: true, label: `All Projects (${projects.length})` },
+              ].map((opt) => (
+                <button
+                  key={String(opt.key)}
+                  type="button"
+                  onClick={() => setAssignMode(opt.key)}
+                  style={{
+                    padding: "5px 12px",
+                    borderRadius: 8,
+                    border: `1px solid ${assignShowAll === opt.key ? colors.accent : colors.border}`,
+                    background: assignShowAll === opt.key ? `${colors.accent}14` : colors.panel2,
+                    color: assignShowAll === opt.key ? colors.accent : colors.text,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
             {/* Scrollable list of phases */}
             <div
               style={{
@@ -768,6 +811,7 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
               }}
             >
               {projects
+                .filter((p) => assignShowAll || assignVisibleIds.has(String(p.id)))
                 .filter((p) => {
                   const q = assignSearch.trim().toLowerCase();
                   if (!q) return true;
@@ -802,7 +846,35 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
                         onChange={() => toggleProjectAssignment(assigningUser.id, p.id)}
                       />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 700 }}>{p.projectName}</div>
+                        <button
+                          type="button"
+                          title="Open phase details"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (!onOpenPhase) return;
+                            setAssigningUser(null);
+                            onOpenPhase(p.id);
+                          }}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            padding: 0,
+                            background: "none",
+                            border: "none",
+                            color: colors.text,
+                            fontSize: 13,
+                            fontWeight: 700,
+                            cursor: onOpenPhase ? "pointer" : "default",
+                            textAlign: "left",
+                          }}
+                          onMouseEnter={(e) => onOpenPhase && (e.currentTarget.style.color = colors.accent)}
+                          onMouseLeave={(e) => (e.currentTarget.style.color = colors.text)}
+                        >
+                          {p.projectName}
+                          {onOpenPhase && <ExternalLink size={12} />}
+                        </button>
                         <div style={{ fontSize: 11.5, color: colors.muted }}>
                           {p.phase || "Phase"} · {p.orderId || "Order"} · {p.stack || "Stack"}
                         </div>
@@ -819,6 +891,11 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
                     </label>
                   );
                 })}
+              {!assignShowAll && assignVisibleIds.size === 0 && (
+                <div style={{ padding: 20, textAlign: "center", fontSize: 12.5, color: colors.muted }}>
+                  No projects assigned yet. Switch to "All Projects" to assign some.
+                </div>
+              )}
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 14 }}>

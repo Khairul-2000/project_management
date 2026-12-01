@@ -82,6 +82,8 @@ export default function Dashboard() {
   const [sessionChecked, setSessionChecked] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
   const [view, setView] = useState("dashboard"); // dashboard | analytics | users | clientProjects | clientProjectDetail
+  // Set when a phase is opened from the Users tab, so Back returns there
+  const [returnToUsers, setReturnToUsers] = useState(false);
   const [projects, setProjects] = useState([]);
   const [clientProjects, setClientProjects] = useState([]);
   const [activeClientProjectId, setActiveClientProjectId] = useState(null);
@@ -192,6 +194,10 @@ export default function Dashboard() {
       null
     );
   }, [projects, activeProjectId]);
+
+  useEffect(() => {
+    if (!activeProjectId) setReturnToUsers(false);
+  }, [activeProjectId]);
 
   const activeClientProject = useMemo(
     () => clientProjects.find((cp) => cp.id === activeClientProjectId) || null,
@@ -1070,7 +1076,19 @@ export default function Dashboard() {
               onUpdateUser={(updated) => setCurrentUser({ ...currentUser, ...updated })}
             />
           ) : view === "users" && isAdmin ? (
-            <UsersAdmin projects={projects} clientProjects={clientProjects} currentUser={currentUser} />
+            <UsersAdmin
+              projects={projects}
+              clientProjects={clientProjects}
+              currentUser={currentUser}
+              onOpenPhase={(phaseId) => {
+                setReturnToUsers(true);
+                setActiveClientProjectId(null);
+                setView("dashboard");
+                const targetHash = `#/project/${phaseId}`;
+                window.location.hash = targetHash;
+                setCurrentHash(targetHash);
+              }}
+            />
           ) : view === "analytics" && isAdmin ? (
             <AnalyticsDashboard projects={projects} />
           ) : activeProject ? (
@@ -1080,13 +1098,21 @@ export default function Dashboard() {
               currentUser={currentUser}
               includeStaff={canAssignAdmins}
               backLabel={
-                activeClientProjectId || view === "clientProjects" || view === "clientProjectDetail"
+                returnToUsers
+                  ? "Back to Users"
+                  : activeClientProjectId || view === "clientProjects" || view === "clientProjectDetail"
                   ? "Back to Projects"
                   : "Back to Dashboard"
               }
               onBack={() => {
                 window.location.hash = "";
                 setCurrentHash("");
+                // Opened from Users tab → assigned projects modal
+                if (returnToUsers) {
+                  setReturnToUsers(false);
+                  setView("users");
+                  return;
+                }
                 // Opened from Projects → client project → phase
                 if (activeClientProjectId) {
                   setView("clientProjectDetail");

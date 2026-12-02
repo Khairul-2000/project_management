@@ -271,6 +271,22 @@ export function getSheetRemainingDays(dateline) {
   return null;
 }
 
+/**
+ * The sheet's Dateline is a countdown the sheet recalculates daily ("4 Days"). A stored value is
+ * only true on the day the sync read it, so count down from `datelineSeenAt` (set by every sync
+ * that reads a Dateline column). A value never confirmed by a sync (e.g. from a tab that is no
+ * longer synced) is stale and gives null, so it never drives a countdown or extension warning.
+ */
+export function getProjectSheetRemainingDays(project, today = new Date()) {
+  const raw = getSheetRemainingDays(project?.dateline);
+  if (raw == null) return null;
+  const seen = project?.datelineSeenAt ? new Date(project.datelineSeenAt) : null;
+  if (!seen || Number.isNaN(seen.getTime())) return null;
+  if (raw < 0) return raw;
+  const elapsed = Math.max(0, diffCalendarDays(startOfToday(seen), startOfToday(today)) || 0);
+  return raw - elapsed;
+}
+
 /** @deprecated Use getSheetRemainingDays — kept for call sites that only need numeric day counts. */
 export function parseDatelineDays(dateline) {
   const remaining = getSheetRemainingDays(dateline);
@@ -287,7 +303,7 @@ export function hasAdminSchedule(project) {
  * Used to prefill admin date inputs — not Initial Date + dateline.
  */
 export function getSuggestedDeliveryDate(project, today = new Date()) {
-  const remaining = getSheetRemainingDays(project?.dateline);
+  const remaining = getProjectSheetRemainingDays(project, today);
   if (remaining == null || remaining < 0) return null;
   return addDays(startOfToday(today), remaining);
 }
@@ -349,7 +365,7 @@ export function getDaysLeft(project, today = new Date()) {
     if (!due) return null;
     return diffCalendarDays(startOfToday(today), due);
   }
-  return getSheetRemainingDays(project?.dateline);
+  return getProjectSheetRemainingDays(project, today);
 }
 
 /** True when the project has at least one taken delivery extension. */

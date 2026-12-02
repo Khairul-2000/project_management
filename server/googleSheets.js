@@ -787,6 +787,9 @@ export function mergeProjects(sheetRows, existing, syncedGids, syncedTitles = []
 
     delete next.sheetMissing;
     delete next.sheetMissingAt;
+    // Dateline is a live countdown in the sheet; remember when it was read so the dashboard
+    // can keep counting down (and ignore values from tabs that are no longer synced)
+    if (mapped.dateline !== undefined) next.datelineSeenAt = nowIso;
     next.clientProjectId = parent?.id || prev?.clientProjectId || "";
     if (!next.teamMembers) next.teamMembers = [];
     if (!next.subtasks) next.subtasks = defaultSubtasks();

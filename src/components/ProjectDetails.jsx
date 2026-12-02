@@ -13,8 +13,7 @@ import {
   statusOf,
   fmtMoney,
   parseProjectDate,
-  parseDatelineDays,
-  getSheetRemainingDays,
+  getProjectSheetRemainingDays,
   getSuggestedDeliveryDate,
   getOriginalDeliveryDate,
   getCurrentDeliveryDate,
@@ -303,8 +302,8 @@ export default function ProjectDetails({
   };
 
   const startDate = parseProjectDate(project.date);
-  const sheetRemaining = getSheetRemainingDays(project.dateline);
-  const datelineDays = parseDatelineDays(project.dateline);
+  const sheetRemaining = getProjectSheetRemainingDays(project);
+  const datelineDays = sheetRemaining != null && sheetRemaining >= 0 ? sheetRemaining : null;
   const suggestedDelivery = getSuggestedDeliveryDate(project);
   const originalDelivery = getOriginalDeliveryDate(project);
   const currentDelivery = getCurrentDeliveryDate(project);

@@ -1342,12 +1342,9 @@ export default function Dashboard() {
               <KpiStrip kpis={kpis} canViewFinancials={canViewFinancials(currentUser)} />
 
               <TeamSupportStrip
-                phases={activeMonthProjects}
                 allPhases={projects}
                 maintenance={maintenance}
                 standaloneIssues={standaloneIssues}
-                selectedMonth={selectedMonth}
-                selectedYear={selectedYear}
                 canViewFinancials={canViewFinancials(currentUser)}
                 onOpenMaintenance={canSeeMaintIssues ? () => openMaintIssuesView("maintenance") : undefined}
                 onOpenIssues={canSeeMaintIssues ? () => openMaintIssuesView("issues") : undefined}

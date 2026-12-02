@@ -1,66 +1,30 @@
 import { useEffect, useState } from "react";
 import { Users, Wrench, AlertTriangle } from "lucide-react";
-import { listTeamDirectory } from "../lib/auth";
-import { MONTHS } from "../lib/constants";
+import { listUsers } from "../lib/auth";
 import { useTheme } from "../lib/theme";
 import { fmtMoney } from "../lib/utils";
 import { isIssue } from "../lib/issues";
 import { isActive, maintenanceProjectValue } from "../lib/maintenance";
 
-function periodLabel(month, year) {
-  const m = month !== "All" ? MONTHS[Number(month) - 1] : "";
-  const y = year !== "All" ? String(year) : "";
-  if (m && y) return `${m} ${y}`;
-  if (m) return `${m}, all years`;
-  if (y) return y;
-  return "All time";
-}
-
-const nameKey = (v) => String(v || "").trim().toLowerCase();
-
 /**
- * Distinct people on the given phases. A member counts when the phase is in their
- * assigned list (covers client-project teams) or they are on the phase's team.
- */
-function countPeople(phases, members) {
-  const seen = new Set();
-  const phaseIds = new Set(phases.map((p) => String(p.id)));
-  const byName = new Map();
-  for (const u of members) {
-    if ((u.assignedProjectIds || []).some((id) => phaseIds.has(String(id)))) seen.add(`id:${u.id}`);
-    if (u.name) byName.set(nameKey(u.name), u.id);
-  }
-  for (const p of phases) {
-    for (const m of p.teamMembers || []) {
-      const uid = m?.userId || byName.get(nameKey(m?.name));
-      const key = uid ? `id:${uid}` : m?.name ? `name:${nameKey(m.name)}` : "";
-      if (key) seen.add(key);
-    }
-  }
-  return seen.size;
-}
-
-/**
- * Dashboard section. Team members follow the selected month / year; maintenance projects
- * (count + total project value) and issue phases (count + value) are always the current totals.
+ * Dashboard section with current totals (not tied to the selected month):
+ * active user accounts out of all accounts, maintenance projects (count + total project value)
+ * and issues (count + value at risk).
  */
 export default function TeamSupportStrip({
-  phases = [],
   allPhases = [],
   maintenance = [],
   standaloneIssues = [],
-  selectedMonth = "All",
-  selectedYear = "All",
   canViewFinancials = true,
   onOpenMaintenance,
   onOpenIssues,
 }) {
   const { colors, card } = useTheme();
-  const [members, setMembers] = useState([]);
+  const [users, setUsers] = useState([]);
   useEffect(() => {
     let cancelled = false;
-    listTeamDirectory()
-      .then((list) => !cancelled && setMembers(list || []))
+    listUsers()
+      .then((list) => !cancelled && setUsers(list || []))
       .catch(() => {});
     return () => {
       cancelled = true;
@@ -73,14 +37,14 @@ export default function TeamSupportStrip({
   const maintPeople = new Set(maint.flatMap((r) => (r.members || []).map((m) => m.userId || `name:${String(m.name).toLowerCase()}`))).size;
   const issues = allPhases.filter(isIssue);
   const sum = (list) => list.reduce((s, p) => s + Number(p.price || 0), 0);
-  const people = countPeople(phases, members);
+  const activeUsers = users.filter((u) => u.active !== false).length;
 
   const items = [
     {
-      label: "Team members",
-      scope: periodLabel(selectedMonth, selectedYear),
-      value: people,
-      sub: `${members.length ? `of ${members.length} active · ` : ""}${phases.length} phase${phases.length === 1 ? "" : "s"}`,
+      label: "Active users",
+      scope: "Current",
+      value: activeUsers,
+      sub: users.length ? `of ${users.length} total users` : "",
       color: colors.text,
       Icon: Users,
       tint: `${colors.accent}1a`,

@@ -23,9 +23,9 @@ function grouped(rows, key) {
 }
 
 function workflowStatus(project) {
-  const status = String(project.teamLeadStatus || "").trim().toLowerCase();
+  const status = statusOf(project);
   if (status === "delivered") return "Delivered";
-  if (status === "cancelled" || status === "canceled") return "Cancelled";
+  if (status === "cancelled") return "Cancelled";
   return "WIP";
 }
 

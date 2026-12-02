@@ -692,7 +692,7 @@ function closedStatusOf(value) {
  *  - every other row (manual or no longer in the sheet) is kept untouched
  * Sheet rows that vanished from a successfully-read tab get `sheetMissing`.
  */
-function mergeProjects(sheetRows, existing, syncedGids) {
+export function mergeProjects(sheetRows, existing, syncedGids, syncedTitles = []) {
   const existingDeduped = dedupeExistingPhases(existing).map((p) => ({
     ...p,
     source: p.source || (isSheetOwned(p) ? "sheet" : "manual"),
@@ -793,10 +793,14 @@ function mergeProjects(sheetRows, existing, syncedGids) {
 
   // Keep every row the sheet did not touch. Flag sheet rows that disappeared.
   const gids = new Set((syncedGids || []).map(Number));
+  const titles = new Set((syncedTitles || []).map((t) => String(t).trim().toLowerCase()));
+  // Older imports have no sheetGid; fall back to the tab name
+  const fromSyncedTab = (p) =>
+    p.sheetGid != null ? gids.has(Number(p.sheetGid)) : titles.has(String(p.sheetTab || "").trim().toLowerCase());
   const leftovers = existingDeduped
     .filter((p) => !touched.has(p))
     .map((p) => {
-      if (isSheetOwned(p) && p.sheetGid != null && gids.has(Number(p.sheetGid))) {
+      if (isSheetOwned(p) && fromSyncedTab(p)) {
         stats.missing += 1;
         return p.sheetMissing ? p : { ...p, sheetMissing: true, sheetMissingAt: nowIso };
       }
@@ -875,7 +879,7 @@ async function runSync() {
   const mapped = dedupeMappedRows(allMapped);
   const existing = readJsonFile(DB_PATH, []);
   const existingList = Array.isArray(existing) ? existing : [];
-  const { projects: merged, stats } = mergeProjects(mapped, existingList, syncedGids);
+  const { projects: merged, stats } = mergeProjects(mapped, existingList, syncedGids, syncedTitles);
 
   const changed = JSON.stringify(merged) !== JSON.stringify(existingList);
   if (changed) writeProjectsJson(merged);

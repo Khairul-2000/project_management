@@ -168,7 +168,15 @@ export function buildRelevantContext(message, user, projects, clientProjects) {
   const statusCounts = {};
   let lateCount = 0;
   for (const p of projects) {
-    const st = p.teamLeadStatus || p.salesStatus || p.status || "Unknown";
+    // Delivered if either status column says so (same rule as the dashboard)
+    const lead = String(p.teamLeadStatus || "").trim().toLowerCase();
+    const sales = String(p.salesStatus || "").trim().toLowerCase();
+    const st =
+      lead === "delivered" || sales === "delivered"
+        ? "Delivered"
+        : lead === "cancelled" || lead === "canceled"
+          ? "Cancelled"
+          : p.teamLeadStatus || p.salesStatus || p.status || "Unknown";
     statusCounts[st] = (statusCounts[st] || 0) + 1;
     const dlStr = String(p.dateline || "").toLowerCase();
     const isLate = dlStr.includes("late") || dlStr === "order late";

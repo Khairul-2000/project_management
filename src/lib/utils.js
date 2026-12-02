@@ -383,8 +383,7 @@ export function formatDaysLeft(daysLeft) {
 }
 
 function isClosedStatus(project) {
-  const lead = String(project?.teamLeadStatus || "").trim().toLowerCase();
-  return lead === "delivered" || lead === "cancelled" || lead === "canceled";
+  return statusOf(project) !== "wip";
 }
 
 function formatCountdownDays(daysLeft) {
@@ -429,11 +428,17 @@ export function isDatelineOverdue(project) {
   return String(project?.dateline || "").toLowerCase().includes("order late");
 }
 
+/**
+ * Phase status from both status columns:
+ *  - Delivered when Team Lead Status OR Sales Status says Delivered
+ *  - Cancelled when Team Lead Status says Cancelled
+ *  - otherwise WIP (Order Late / overdue = still in process; urgency stays on dateline / days left)
+ */
 export function statusOf(p) {
-  const lead = String(p.teamLeadStatus || "").trim().toLowerCase();
-  if (lead === "delivered") return "delivered";
+  const lead = String(p?.teamLeadStatus || "").trim().toLowerCase();
+  const sales = String(p?.salesStatus || "").trim().toLowerCase();
+  if (lead === "delivered" || sales === "delivered") return "delivered";
   if (lead === "cancelled" || lead === "canceled") return "cancelled";
-  // Order Late / overdue = still in process → WIP (schedule urgency stays on dateline / days left)
   return "wip";
 }
 

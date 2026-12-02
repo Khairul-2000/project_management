@@ -605,7 +605,8 @@ export default function Dashboard() {
 
   // Cancelled orders stay in the table but never count toward workload / revenue.
   const activeMonthProjects = useMemo(
-    () => monthFilteredProjects.filter((p) => statusOf(p) !== "cancelled"),
+    // Cancelled phases and rows no longer in the Google Sheet stay out of the counts
+    () => monthFilteredProjects.filter((p) => statusOf(p) !== "cancelled" && !p.sheetMissing),
     [monthFilteredProjects]
   );
 

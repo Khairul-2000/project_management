@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 import { assignmentsFromProjects } from "./nameMatch.js";
+import { activeMaintenanceByUser } from "./maintenanceStore.js";
 import { listClientProjects } from "./clientProjectsStore.js";
 import { isAdminRole, isSuperAdmin, normalizeAccountRole } from "./roles.js";
 
@@ -332,6 +333,20 @@ export function syncAssignmentsFromProjects(projects) {
   const data = readUsersFile();
   const clientProjects = listClientProjects();
   const { byUser, unmatched } = assignmentsFromProjects(projects, data.users, clientProjects);
+
+  // Maintenance members get every phase of the project they maintain
+  for (const [userId, records] of activeMaintenanceByUser()) {
+    for (const r of records) {
+      for (const p of projects || []) {
+        const sameProject =
+          (r.clientProjectId && p.clientProjectId === r.clientProjectId) ||
+          String(p.projectName || "").trim().toLowerCase() === r.projectKey;
+        if (!sameProject || !p.id) continue;
+        if (!byUser.has(userId)) byUser.set(userId, new Set());
+        byUser.get(userId).add(String(p.id));
+      }
+    }
+  }
   let updatedMembers = 0;
   let totalLinks = 0;
 

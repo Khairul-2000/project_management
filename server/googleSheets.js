@@ -1037,3 +1037,23 @@ export async function inspectSpreadsheet(spreadsheetId) {
 export function saveSheetSettings(patch) {
   return writeSheetConfig(patch);
 }
+
+/**
+ * Values of the first tab whose title matches `test` (RegExp) in the configured spreadsheet.
+ * Returns { title, gid, values } or null when no tab matches.
+ */
+export async function readTabByTitle(test) {
+  const { sheetId } = getSheetsConfig();
+  if (!sheetId) throw new Error("No spreadsheet configured. Choose one in Sheet settings.");
+  const auth = await getAuthedClient();
+  const sheets = google.sheets({ version: "v4", auth });
+  const tabs = await listSheetTabs(sheets, sheetId);
+  const tab = tabs.find((t) => test.test(t.title));
+  if (!tab) return null;
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: sheetId,
+    range: `${quoteSheetTitle(tab.title)}!A:Z`,
+    majorDimension: "ROWS",
+  });
+  return { title: tab.title, gid: tab.gid, values: res.data.values || [] };
+}

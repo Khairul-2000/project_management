@@ -20,7 +20,8 @@ import ClientProjectDetail from "./components/ClientProjectDetail";
 import DashboardAlerts from "./components/DashboardAlerts";
 import AnalyticsDashboard from "./components/AnalyticsDashboard";
 import UserProfile from "./components/UserProfile";
-import MaintenanceIssuesPage from "./components/MaintenanceIssuesPage";
+import MaintenancePage from "./components/MaintenancePage";
+import IssuesPage from "./components/IssuesPage";
 import TeamSupportStrip from "./components/TeamSupportStrip";
 import HeroMetricStrip from "./components/HeroMetricStrip";
 import SheetSettingsModal from "./components/SheetSettingsModal";
@@ -47,8 +48,9 @@ import {
   extractOrderId,
   statusOf,
 } from "./lib/utils";
-import { isIssue, isMaintenance } from "./lib/phaseTypes";
+import { isIssue } from "./lib/issues";
 import {
+  listMaintenance,
   updatePhaseClassification,
   loadProjectsFromDb,
   saveProjectsToDb,
@@ -91,6 +93,8 @@ export default function Dashboard() {
   const [returnToUsers, setReturnToUsers] = useState(false);
   const [projects, setProjects] = useState([]);
   const [clientProjects, setClientProjects] = useState([]);
+  // Maintenance projects (per project, not per phase)
+  const [maintenance, setMaintenance] = useState([]);
   const [activeClientProjectId, setActiveClientProjectId] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [canWriteDb, setCanWriteDb] = useState(false);
@@ -212,6 +216,14 @@ export default function Dashboard() {
     [clientProjects, activeClientProjectId]
   );
 
+  async function refreshMaintenance() {
+    try {
+      setMaintenance(await listMaintenance());
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
   async function refreshClientProjects() {
     try {
       const rows = await loadClientProjects();
@@ -262,6 +274,8 @@ export default function Dashboard() {
         lastSyncAt: result.lastSyncAt,
       }));
       await refreshClientProjects().catch(() => {});
+      // New client projects can link maintenance records imported before them
+      refreshMaintenance();
       const tabs = result.sheetTitles?.length
         ? result.sheetTitles.length
         : result.sheetTitle
@@ -343,6 +357,9 @@ export default function Dashboard() {
           setView("clientProjects");
           setActiveClientProjectId(null);
         }
+        listMaintenance()
+          .then((rows) => !cancelled && setMaintenance(rows))
+          .catch((err) => console.error(err));
         try {
           const cps = await loadClientProjects();
           if (!cancelled) setClientProjects(cps);
@@ -436,7 +453,7 @@ export default function Dashboard() {
     window.location.hash = "";
   }
 
-  /** Change a phase's type (running / maintenance) or issue flag; throws with a readable message. */
+  /** Flag / edit / resolve a phase's issue; throws with a readable message. */
   async function classifyPhase(phaseId, payload) {
     const updated = await updatePhaseClassification(phaseId, payload);
     setProjects((prev) => prev.map((p) => (String(p.id) === String(updated.id) ? updated : p)));
@@ -445,7 +462,7 @@ export default function Dashboard() {
     return updated;
   }
 
-  const maintenanceCount = useMemo(() => projects.filter(isMaintenance).length, [projects]);
+  const maintenanceCount = useMemo(() => maintenance.filter((r) => r.status === "active").length, [maintenance]);
   const issueCount = useMemo(() => projects.filter(isIssue).length, [projects]);
 
   function openMaintIssuesView(next) {
@@ -1117,19 +1134,16 @@ export default function Dashboard() {
           {view === "profile" && !activeProject ? (
             <UserProfile
               projects={projects}
-              onClassify={classifyPhase}
-              onOpenPhase={(phaseId) => {
-                const targetHash = `#/project/${phaseId}`;
-                window.location.hash = targetHash;
-                setCurrentHash(targetHash);
-              }}
+              maintenance={maintenance}
+              onMaintenanceChanged={refreshMaintenance}
               currentUser={currentUser}
               onUpdateUser={(updated) => setCurrentUser({ ...currentUser, ...updated })}
             />
           ) : view === "users" && isAdmin ? (
             <UsersAdmin
               projects={projects}
-              onClassify={classifyPhase}
+              maintenance={maintenance}
+              onOpenMaintenance={() => openMaintIssuesView("maintenance")}
               clientProjects={clientProjects}
               currentUser={currentUser}
               onOpenPhase={(phaseId) => {
@@ -1150,7 +1164,6 @@ export default function Dashboard() {
               currentUser={currentUser}
               includeStaff={canAssignAdmins}
               onClassify={classifyPhase}
-              canEditType={canEditMaintIssues || (!isAdmin && (currentUser?.assignedProjectIds || []).map(String).includes(String(activeProject.id)))}
               canFlagIssue={canEditMaintIssues}
               backLabel={
                 returnToUsers
@@ -1206,10 +1219,23 @@ export default function Dashboard() {
                 setView("dashboard");
               }}
             />
-          ) : (view === "maintenance" || view === "issues") && canSeeMaintIssues ? (
-            <MaintenanceIssuesPage
-              key={view}
-              mode={view}
+          ) : view === "maintenance" && canSeeMaintIssues ? (
+            <MaintenancePage
+              records={maintenance}
+              phases={projects}
+              clientProjects={clientProjects}
+              canEdit={canEditMaintIssues}
+              canViewFinancials={canViewFinancials(currentUser)}
+              onChanged={refreshMaintenance}
+              onOpenClientProject={(id) => {
+                setActiveClientProjectId(id);
+                setView("clientProjectDetail");
+                window.location.hash = "";
+                setCurrentHash("");
+              }}
+            />
+          ) : view === "issues" && canSeeMaintIssues ? (
+            <IssuesPage
               projects={projects}
               canEdit={canEditMaintIssues}
               onClassify={classifyPhase}
@@ -1295,6 +1321,8 @@ export default function Dashboard() {
 
               <TeamSupportStrip
                 phases={activeMonthProjects}
+                allPhases={projects}
+                maintenance={maintenance}
                 selectedMonth={selectedMonth}
                 selectedYear={selectedYear}
                 canViewFinancials={canViewFinancials(currentUser)}

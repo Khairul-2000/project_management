@@ -5,3 +5,4 @@ dist
 .google-tokens.json
 data/users.json
 projects.json
+data/maintenance.json

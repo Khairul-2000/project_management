@@ -53,7 +53,8 @@ function writeProjects(projects) {
   }
 }
 
-// Phase type + issue fields change only through PATCH /api/projects/:id/classification
+// The issue flag changes only through PATCH /api/projects/:id/classification.
+// phaseType / maintenance are the old per-phase maintenance fields; kept as-is until migrated.
 const CLASSIFICATION_KEYS = ["phaseType", "maintenance", "issue"];
 
 function keepClassification(next, prev) {
@@ -65,15 +66,7 @@ function keepClassification(next, prev) {
   return out;
 }
 
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-/**
- * Change a phase's type (running / maintenance) and/or its issue flag.
- *  - phaseType, maintenanceNote: the assigned member, or super admin
- *  - issue: super admin only
- */
+/** Flag / edit / resolve a phase's issue (super admin only). */
 async function handleClassification(req, res, user, phaseId) {
   let body;
   try {
@@ -91,38 +84,6 @@ async function handleClassification(req, res, user, phaseId) {
   const prev = projects[index];
   const next = { ...prev };
   const superAdmin = isSuperAdmin(user);
-  const assigned = (user.assignedProjectIds || []).map(String).includes(String(prev.id));
-
-  const touchesType = body.phaseType !== undefined || body.maintenanceNote !== undefined;
-  if (touchesType) {
-    if (!superAdmin && (isAdminRole(user) || !assigned)) {
-      sendJson(res, 403, {
-        error: isAdminRole(user)
-          ? "Only the super admin can change a phase's type"
-          : "You can only change the type of phases assigned to you",
-      });
-      return;
-    }
-    const type = body.phaseType !== undefined ? body.phaseType : prev.phaseType || "running";
-    if (type !== "running" && type !== "maintenance") {
-      sendJson(res, 400, { error: 'phaseType must be "running" or "maintenance"' });
-      return;
-    }
-    if (type === "maintenance") {
-      const was = prev.phaseType === "maintenance" ? prev.maintenance || {} : {};
-      next.phaseType = "maintenance";
-      next.maintenance = {
-        startedAt: was.startedAt || todayIso(),
-        note: String(body.maintenanceNote !== undefined ? body.maintenanceNote : was.note || "").trim().slice(0, 500),
-        setBy: was.setBy || user.id,
-        setByName: was.setByName || user.name || user.username || "",
-        updatedAt: new Date().toISOString(),
-      };
-    } else {
-      next.phaseType = "running";
-      delete next.maintenance;
-    }
-  }
 
   if (body.issue !== undefined) {
     if (!superAdmin) {
@@ -146,8 +107,8 @@ async function handleClassification(req, res, user, phaseId) {
     }
   }
 
-  if (!touchesType && body.issue === undefined) {
-    sendJson(res, 400, { error: "Nothing to change" });
+  if (body.issue === undefined) {
+    sendJson(res, 400, { error: "Nothing to change. Maintenance is set per project on the Maintenance page." });
     return;
   }
 

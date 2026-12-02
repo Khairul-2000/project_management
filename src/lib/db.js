@@ -291,3 +291,51 @@ export async function getPickerConfig() {
   }
   return data;
 }
+
+// ---------------------------------------------------------------------------
+// Maintenance (per project)
+// ---------------------------------------------------------------------------
+const jsonHeaders = { "Content-Type": "application/json" };
+
+export async function listMaintenance() {
+  const data = await jsonOrThrow(await fetch("/api/maintenance", opts), "Could not load maintenance");
+  return Array.isArray(data.maintenance) ? data.maintenance : [];
+}
+
+/** Super admin: { projectName, clientProjectId?, memberIds?, note?, remaining? }. Member: { projectName, note? } (joins). */
+export async function createMaintenance(payload) {
+  return jsonOrThrow(
+    await fetch("/api/maintenance", { ...opts, method: "POST", headers: jsonHeaders, body: JSON.stringify(payload) }),
+    "Could not save maintenance"
+  );
+}
+
+export async function updateMaintenance(id, patch) {
+  return jsonOrThrow(
+    await fetch(`/api/maintenance/${encodeURIComponent(id)}`, {
+      ...opts,
+      method: "PATCH",
+      headers: jsonHeaders,
+      body: JSON.stringify(patch),
+    }),
+    "Could not update maintenance"
+  );
+}
+
+export async function deleteMaintenance(id) {
+  return jsonOrThrow(
+    await fetch(`/api/maintenance/${encodeURIComponent(id)}`, { ...opts, method: "DELETE" }),
+    "Could not delete maintenance"
+  );
+}
+
+export async function getMaintenanceImportPreview() {
+  return jsonOrThrow(await fetch("/api/maintenance/import/preview", opts), "Could not read the maintenance tab");
+}
+
+export async function importMaintenance(payload) {
+  return jsonOrThrow(
+    await fetch("/api/maintenance/import", { ...opts, method: "POST", headers: jsonHeaders, body: JSON.stringify(payload) }),
+    "Import failed"
+  );
+}

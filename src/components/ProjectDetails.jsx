@@ -32,7 +32,7 @@ import {
 } from "../lib/utils";
 import { PROJECT_ROLES, createNote, memberRoleLabel, mergeMemberRoles, normalizeMemberRoles, normalizeNotes, normalizeTeamMember, replaceMemberRoles, supervisorNameFromTeam } from "../lib/projectMetadata";
 import RoleMultiSelect from "./RoleMultiSelect";
-import { PhaseClassificationBar } from "./PhaseTypeControls";
+import { IssueBar } from "./IssueControls";
 import {
   roleLabel,
   canDeleteProjects,
@@ -85,7 +85,6 @@ export default function ProjectDetails({
   includeStaff = false,
   backLabel = "Back to Projects",
   onClassify = null,
-  canEditType = false,
   canFlagIssue = false,
 }) {
   const { colors, isDark } = useTheme();
@@ -484,15 +483,8 @@ export default function ProjectDetails({
         </div>
       </div>
 
-      {/* PHASE TYPE + ISSUE */}
-      {onClassify ? (
-        <PhaseClassificationBar
-          phase={project}
-          canEditType={canEditType}
-          canFlagIssue={canFlagIssue}
-          onClassify={onClassify}
-        />
-      ) : null}
+      {/* ISSUE FLAG */}
+      {onClassify ? <IssueBar phase={project} canFlagIssue={canFlagIssue} onClassify={onClassify} /> : null}
 
       {/* EXTRA SHEET COLUMNS (Progress, Feedback, ...) */}
       {project.sheetFields && Object.values(project.sheetFields).some((v) => String(v || "").trim()) ? (

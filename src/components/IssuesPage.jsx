@@ -1,9 +1,8 @@
 import { useMemo, useState } from "react";
-import { Search, Plus, Wrench, AlertTriangle, X } from "lucide-react";
+import { Search, Plus, AlertTriangle, X } from "lucide-react";
 import { useTheme } from "../lib/theme";
-import { formatShortDate, isIssue, isMaintenance, phaseTypeOf } from "../lib/phaseTypes";
+import { formatShortDate, isIssue } from "../lib/issues";
 import { statusOf } from "../lib/utils";
-import { IssueBadge, TypePill } from "./PhaseTypeControls";
 
 const STATUS_LABEL = { wip: "WIP", delivered: "Delivered", cancelled: "Cancelled" };
 
@@ -14,18 +13,17 @@ function memberNames(p) {
 
 function matches(p, q) {
   if (!q) return true;
-  return [p.projectName, p.phase, p.orderId, memberNames(p), p.maintenance?.note, p.issue?.reason]
+  return [p.projectName, p.phase, p.orderId, memberNames(p), p.issue?.reason]
     .filter(Boolean)
     .some((v) => String(v).toLowerCase().includes(q));
 }
 
 /**
- * Sidebar page listing maintenance phases (mode="maintenance") or issue phases (mode="issues").
- * Admins view; the super admin (canEdit) can change notes/reasons, move phases, add and resolve.
+ * Sidebar page listing phases the super admin flagged as an issue.
+ * Admins view; the super admin (canEdit) adds, edits the reason and resolves.
  */
-export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, onOpenPhase, onClassify }) {
+export default function IssuesPage({ projects = [], canEdit, onOpenPhase, onClassify }) {
   const { colors, card } = useTheme();
-  const isIssuesMode = mode === "issues";
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(null); // { id, text }
   const [busyId, setBusyId] = useState("");
@@ -36,14 +34,14 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
   const [addPhaseId, setAddPhaseId] = useState("");
   const [addText, setAddText] = useState("");
 
-  const inList = isIssuesMode ? isIssue : isMaintenance;
+  const inList = isIssue;
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = projects.filter(inList).filter((p) => matches(p, q));
-    const dateOf = (p) => (isIssuesMode ? p.issue?.flaggedAt : p.maintenance?.startedAt) || "";
+    const dateOf = (p) => p.issue?.flaggedAt || "";
     return list.sort((a, b) => String(dateOf(b)).localeCompare(String(dateOf(a))));
-  }, [projects, query, isIssuesMode, inList]);
+  }, [projects, query, inList]);
 
   // Phases that can still be added, grouped by project for the two dropdowns
   const addableByProject = useMemo(() => {
@@ -84,14 +82,14 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
 
   async function saveEdit(p) {
     const text = editing.text.trim();
-    if (isIssuesMode && !text) {
+    if (!text) {
       setError("Give a reason for the issue.");
       return;
     }
     const ok = await run(
       p.id,
-      isIssuesMode ? { issue: { reason: text } } : { phaseType: "maintenance", maintenanceNote: text },
-      isIssuesMode ? "Reason updated" : "Note updated"
+      { issue: { reason: text } },
+      "Reason updated"
     );
     if (ok) setEditing(null);
   }
@@ -99,20 +97,20 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
   async function saveAdd() {
     if (!addPick) return;
     const text = addText.trim();
-    if (isIssuesMode && !text) {
+    if (!text) {
       setError("Give a reason for the issue.");
       return;
     }
     const ok = await run(
       addPick.id,
-      isIssuesMode ? { issue: { reason: text } } : { phaseType: "maintenance", maintenanceNote: text },
-      isIssuesMode ? `Flagged “${addPick.projectName}” as an issue` : `Moved “${addPick.projectName}” to maintenance`
+      { issue: { reason: text } },
+      `Flagged “${addPick.projectName}” as an issue`
     );
     if (ok) resetAdd();
   }
 
-  const Icon = isIssuesMode ? AlertTriangle : Wrench;
-  const tone = isIssuesMode ? colors.late : colors.wip;
+  const Icon = AlertTriangle;
+  const tone = colors.late;
   const th = {
     textAlign: "left",
     padding: "10px 12px",
@@ -157,13 +155,11 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
           </div>
           <div style={{ flex: 1, minWidth: 200 }}>
             <div className="disp" style={{ fontSize: 18, fontWeight: 800 }}>
-              {isIssuesMode ? "Issue phases" : "Maintenance phases"}{" "}
+              Issue phases{" "}
               <span style={{ color: colors.muted, fontWeight: 700 }}>{projects.filter(inList).length}</span>
             </div>
             <div style={{ fontSize: 12.5, color: colors.muted }}>
-              {isIssuesMode
-                ? "Phases the super admin has flagged as an issue."
-                : "Phases team members have moved to maintenance from their account."}
+              Phases the super admin has flagged as an issue.
               {canEdit ? "" : " View only: the super admin makes changes here."}
             </div>
           </div>
@@ -179,7 +175,7 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
           {canEdit ? (
             <button type="button" onClick={() => (adding ? resetAdd() : setAdding(true))} style={{ ...primaryBtn, display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", fontSize: 12.5 }}>
               {adding ? <X size={14} /> : <Plus size={14} />}
-              {adding ? "Cancel" : isIssuesMode ? "Add issue" : "Add maintenance"}
+              {adding ? "Cancel" : "Add issue"}
             </button>
           ) : null}
         </div>
@@ -217,7 +213,6 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
                   <option key={p.id} value={String(p.id)}>
                     {p.phase || "Phase"}
                     {p.orderId ? ` · ${p.orderId}` : ""} · {STATUS_LABEL[statusOf(p)] || "WIP"}
-                    {isIssuesMode && isMaintenance(p) ? " · Maintenance" : ""}
                   </option>
                 ))}
               </select>
@@ -227,7 +222,7 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
                 id="add-text"
                 value={addText}
                 maxLength={500}
-                placeholder={isIssuesMode ? "Reason (required)" : "Maintenance note (optional)"}
+                placeholder="Reason (required)"
                 onChange={(e) => setAddText(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && saveAdd()}
                 style={{ ...inputStyle, flex: "1 1 260px", background: colors.panel }}
@@ -238,7 +233,7 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
                 onClick={saveAdd}
                 style={{ ...primaryBtn, padding: "7px 14px", fontSize: 12.5, opacity: addPick ? 1 : 0.5, cursor: addPick ? "pointer" : "not-allowed" }}
               >
-                {addPick && busyId === addPick.id ? "Saving…" : isIssuesMode ? "Flag as issue" : "Move to maintenance"}
+                {addPick && busyId === addPick.id ? "Saving…" : "Flag as issue"}
               </button>
             </div>
           </div>
@@ -258,9 +253,8 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
                 <th style={th}>Project</th>
                 <th style={th}>Phase</th>
                 <th style={th}>Members</th>
-                {isIssuesMode ? <th style={th}>Type</th> : null}
-                <th style={th}>{isIssuesMode ? "Flagged on" : "Since"}</th>
-                <th style={th}>{isIssuesMode ? "Reason" : "Note"}</th>
+                <th style={th}>Flagged on</th>
+                <th style={th}>Reason</th>
                 <th style={th}>Status</th>
                 {canEdit ? <th style={th} /> : null}
               </tr>
@@ -269,8 +263,8 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
               {rows.map((p) => {
                 const isEditing = editing?.id === p.id;
                 const busy = busyId === p.id;
-                const text = isIssuesMode ? p.issue?.reason : p.maintenance?.note;
-                const by = isIssuesMode ? p.issue?.flaggedByName : p.maintenance?.setByName;
+                const text = p.issue?.reason;
+                const by = p.issue?.flaggedByName;
                 return (
                   <tr key={p.id} style={{ opacity: busy ? 0.6 : 1 }}>
                     <td style={td}>
@@ -286,16 +280,11 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
                       <div style={{ fontSize: 11.5, color: colors.muted }}>{p.orderId || ""}</div>
                     </td>
                     <td style={td}>
-                      {p.phase || "—"} {!isIssuesMode && isIssue(p) ? <IssueBadge issue={p.issue} compact /> : null}
+                      {p.phase || "—"}
                     </td>
                     <td style={{ ...td, color: colors.muted, maxWidth: 220 }}>{memberNames(p)}</td>
-                    {isIssuesMode ? (
-                      <td style={td}>
-                        <TypePill type={phaseTypeOf(p)} />
-                      </td>
-                    ) : null}
                     <td style={{ ...td, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-                      {formatShortDate(isIssuesMode ? p.issue?.flaggedAt : p.maintenance?.startedAt) || "—"}
+                      {formatShortDate(p.issue?.flaggedAt) || "—"}
                       {by ? <div style={{ fontSize: 11.5, color: colors.muted }}>by {by}</div> : null}
                     </td>
                     <td style={{ ...td, minWidth: 220 }}>
@@ -329,7 +318,7 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
                         {!isEditing ? (
                           <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
                             <button type="button" style={smallBtn} disabled={busy} onClick={() => setEditing({ id: p.id, text: text || "" })}>
-                              {isIssuesMode ? "Edit reason" : "Edit note"}
+                              Edit reason
                             </button>
                             <button
                               type="button"
@@ -338,12 +327,12 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
                               onClick={() =>
                                 run(
                                   p.id,
-                                  isIssuesMode ? { issue: null } : { phaseType: "running" },
-                                  isIssuesMode ? `Resolved “${p.projectName}”` : `Moved “${p.projectName}” back to running`
+                                  { issue: null },
+                                  `Resolved “${p.projectName}”`
                                 )
                               }
                             >
-                              {isIssuesMode ? "Resolve" : "Move to running"}
+                              Resolve
                             </button>
                           </div>
                         ) : null}
@@ -357,11 +346,9 @@ export default function MaintenanceIssuesPage({ mode, projects = [], canEdit, on
                   <td colSpan={8} style={{ ...td, textAlign: "center", color: colors.muted, padding: 28 }}>
                     {query.trim()
                       ? "No phase matches your search."
-                      : isIssuesMode
-                        ? canEdit
-                          ? "No issues. Use “Add issue” to flag a phase."
-                          : "No issues flagged."
-                        : "No phases in maintenance yet. Team members move their phases here from their Profile page."}
+                      : canEdit
+                        ? "No issues. Use “Add issue” to flag a phase."
+                        : "No issues flagged."}
                   </td>
                 </tr>
               ) : null}

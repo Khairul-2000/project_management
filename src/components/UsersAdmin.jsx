@@ -5,10 +5,39 @@ import { createUser, deleteUser, listUsers, patchUser, syncAssignmentsFromProjec
 import { isAdminRole, isSuperAdmin, canDeleteUsers, roleLabel, roleBadgeColor } from "../lib/roles";
 import { GitHubIcon, GitLabIcon } from "./GitIcons";
 import { saveStoredUsers } from "../lib/clientStorage";
-import { isMaintenance, phaseTypeOf } from "../lib/phaseTypes";
-import { IssueBadge, PhaseTypeSwitch, TypePill } from "./PhaseTypeControls";
+import { statusOf } from "../lib/utils";
+import { formatShortDate } from "../lib/issues";
+import { isMaintainer } from "../lib/maintenance";
+import { IssueBadge } from "./IssueControls";
 
-export default function UsersAdmin({ projects = [], clientProjects = [], currentUser, onOpenPhase, onClassify }) {
+/** Group heading in the assign popup: colored dot, label, count, rule. */
+function GroupHeading({ label, count, tone, colors }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 2px 0" }}>
+      <span
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 6,
+          padding: "3px 9px",
+          borderRadius: 9999,
+          border: `1px solid ${tone}66`,
+          background: `${tone}1f`,
+          color: colors.text,
+          fontSize: 11.5,
+          fontWeight: 700,
+          whiteSpace: "nowrap",
+        }}
+      >
+        <span style={{ width: 7, height: 7, borderRadius: 9999, background: tone }} />
+        {label} <span style={{ fontVariantNumeric: "tabular-nums" }}>{count}</span>
+      </span>
+      <span style={{ flex: 1, height: 1, background: colors.border }} />
+    </div>
+  );
+}
+
+export default function UsersAdmin({ projects = [], clientProjects = [], maintenance = [], currentUser, onOpenPhase, onOpenMaintenance }) {
   const { colors, card } = useTheme();
   const [users, setUsers] = useState([]);
   const [error, setError] = useState("");
@@ -31,7 +60,6 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
   const [assigningUser, setAssigningUser] = useState(null);
   const [assignSearch, setAssignSearch] = useState("");
   const [assignShowAll, setAssignShowAll] = useState(false);
-  const [assignTypeFilter, setAssignTypeFilter] = useState("all"); // All Projects view: all | running | maintenance
   // Snapshot of the ids listed in "assigned only" view, so unchecking a row doesn't make it vanish instantly
   const [assignVisibleIds, setAssignVisibleIds] = useState(() => new Set());
 
@@ -39,7 +67,6 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
     setAssigningUser(user);
     setAssignSearch("");
     setAssignShowAll(false);
-    setAssignTypeFilter("all");
     setAssignVisibleIds(new Set((user.assignedProjectIds || []).map(String)));
   }
 
@@ -53,8 +80,6 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
   const [syncingAssignments, setSyncingAssignments] = useState(false);
 
   const canManageAdmins = isSuperAdmin(currentUser);
-  // Only the super admin sets a phase's Running / Maintenance type
-  const canSetType = isSuperAdmin(currentUser) && Boolean(onClassify);
   const canDelete = canDeleteUsers(currentUser);
 
   function projectNameKey(name) {
@@ -801,34 +826,6 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
                   {opt.label}
                 </button>
               ))}
-              {assignShowAll ? (
-                <>
-                  <span style={{ width: 1, background: colors.border, margin: "2px 4px" }} />
-                  {[
-                    { key: "all", label: "All types" },
-                    { key: "running", label: `Running (${projects.filter((p) => !isMaintenance(p)).length})` },
-                    { key: "maintenance", label: `Maintenance (${projects.filter(isMaintenance).length})` },
-                  ].map((opt) => (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => setAssignTypeFilter(opt.key)}
-                      style={{
-                        padding: "5px 12px",
-                        borderRadius: 8,
-                        border: `1px solid ${assignTypeFilter === opt.key ? colors.accent : colors.border}`,
-                        background: assignTypeFilter === opt.key ? `${colors.accent}14` : colors.panel2,
-                        color: assignTypeFilter === opt.key ? colors.accent : colors.text,
-                        fontSize: 12,
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </>
-              ) : null}
             </div>
 
             {/* Scrollable list of phases */}
@@ -849,7 +846,6 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
                 const assignedIds = new Set((assigningUser.assignedProjectIds || []).map(String));
                 const list = projects
                   .filter((p) => assignShowAll || assignVisibleIds.has(String(p.id)))
-                  .filter((p) => !assignShowAll || assignTypeFilter === "all" || phaseTypeOf(p) === assignTypeFilter)
                   .filter(
                     (p) =>
                       !q ||
@@ -913,11 +909,6 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
                         </div>
                       </div>
                       <IssueBadge issue={p.issue} compact />
-                      {canSetType ? (
-                        <PhaseTypeSwitch phase={p} canEdit size="sm" onChange={(payload) => onClassify(p.id, payload)} />
-                      ) : assignShowAll ? (
-                        <TypePill type={phaseTypeOf(p)} />
-                      ) : null}
                       <span
                         style={{
                           fontSize: 11,
@@ -931,29 +922,69 @@ export default function UsersAdmin({ projects = [], clientProjects = [], current
                   );
                 };
                 if (assignShowAll) return list.map(renderRow);
-                if (!assignVisibleIds.size) return null;
-                // Assigned view: the user's work split into Running and Maintenance
+                // Assigned view: running phases, other assigned phases, and maintenance projects
+                const maintained = maintenance.filter((r) => r.status === "active" && isMaintainer(r, assigningUser.id));
+                if (!assignVisibleIds.size && !maintained.length) return null;
                 const groups = [
-                  { type: "running", rows: list.filter((p) => !isMaintenance(p)) },
-                  { type: "maintenance", rows: list.filter(isMaintenance) },
+                  { key: "running", label: "Running", tone: colors.wip, rows: list.filter((p) => statusOf(p) === "wip"), empty: "No running phases." },
+                  { key: "done", label: "Delivered & other", tone: colors.delivered, rows: list.filter((p) => statusOf(p) !== "wip"), empty: "" },
                 ];
-                return groups.map((g) => (
-                  <div key={g.type} style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 6 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 2px 0" }}>
-                      <TypePill type={g.type} count={g.rows.length} />
-                      <span style={{ flex: 1, height: 1, background: colors.border }} />
+                return (
+                  <>
+                    {groups
+                      .filter((g) => g.rows.length || g.empty)
+                      .map((g) => (
+                        <div key={g.key} style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 6 }}>
+                          <GroupHeading label={g.label} count={g.rows.length} tone={g.tone} colors={colors} />
+                          {g.rows.length ? (
+                            g.rows.map(renderRow)
+                          ) : (
+                            <div style={{ fontSize: 12, color: colors.muted, padding: "4px 4px 6px" }}>{g.empty}</div>
+                          )}
+                        </div>
+                      ))}
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 6 }}>
+                      <GroupHeading label="Maintenance projects" count={maintained.length} tone={colors.accentSoft || colors.wip} colors={colors} />
+                      {maintained.length ? (
+                        maintained.map((r) => (
+                          <div
+                            key={r.id}
+                            style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 8, background: colors.panel2, border: `1px solid ${colors.border}` }}
+                          >
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ fontSize: 13, fontWeight: 700 }}>{r.projectName}</div>
+                              <div style={{ fontSize: 11.5, color: colors.muted }}>
+                                Since {formatShortDate(r.startedAt) || "—"}
+                                {(r.members || []).length > 1
+                                  ? ` · with ${(r.members || []).filter((m) => m.userId !== assigningUser.id).map((m) => m.name).join(", ")}`
+                                  : ""}
+                                {r.note ? ` · ${r.note}` : ""}
+                              </div>
+                            </div>
+                            {onOpenMaintenance ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssigningUser(null);
+                                  onOpenMaintenance();
+                                }}
+                                style={{ background: "none", border: "none", color: colors.muted, cursor: "pointer", fontSize: 11.5, fontWeight: 700 }}
+                              >
+                                Open
+                              </button>
+                            ) : null}
+                          </div>
+                        ))
+                      ) : (
+                        <div style={{ fontSize: 12, color: colors.muted, padding: "4px 4px 6px" }}>Not maintaining any project.</div>
+                      )}
                     </div>
-                    {g.rows.length ? (
-                      g.rows.map(renderRow)
-                    ) : (
-                      <div style={{ fontSize: 12, color: colors.muted, padding: "4px 4px 6px" }}>
-                        {g.type === "maintenance" ? "No maintenance work." : "No running phases."}
-                      </div>
-                    )}
-                  </div>
-                ));
+                  </>
+                );
               })()}
-              {!assignShowAll && assignVisibleIds.size === 0 && (
+              {!assignShowAll &&
+                assignVisibleIds.size === 0 &&
+                !maintenance.some((r) => r.status === "active" && isMaintainer(r, assigningUser.id)) && (
                 <div style={{ padding: 20, textAlign: "center", fontSize: 12.5, color: colors.muted }}>
                   No projects assigned yet. Switch to "All Projects" to assign some.
                 </div>

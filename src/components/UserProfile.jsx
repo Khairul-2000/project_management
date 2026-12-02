@@ -1,149 +1,220 @@
 import { useMemo, useState } from "react";
-import { Shield, Search } from "lucide-react";
+import { Shield } from "lucide-react";
 import { useTheme } from "../lib/theme";
 import { patchUser } from "../lib/auth";
 import { roleLabel, roleBadgeColor, isMemberRole } from "../lib/roles";
-import { isMaintenance, phaseTypeOf } from "../lib/phaseTypes";
 import { statusOf } from "../lib/utils";
-import { IssueBadge, PhaseTypeSwitch, TypePill } from "./PhaseTypeControls";
+import { formatShortDate } from "../lib/issues";
+import { isMaintainer } from "../lib/maintenance";
+import { createMaintenance, updateMaintenance } from "../lib/db";
 
-const STATUS_LABEL = { wip: "WIP", delivered: "Delivered", cancelled: "Cancelled" };
-const STATUS_ORDER = { wip: 0, delivered: 1, cancelled: 2 };
+const nameKey = (v) => String(v || "").trim().toLowerCase();
 
-/** Member's own phases with a Running / Maintenance switch on each. */
-function MyPhases({ currentUser, projects, onClassify, onOpenPhase }) {
+/**
+ * Member's maintenance work. Maintenance is per project: a member starts maintenance on a
+ * project they worked on, or joins one already under maintenance; several members can share one.
+ */
+function MyMaintenance({ currentUser, projects, maintenance, onChanged }) {
   const { colors, card } = useTheme();
-  const [filter, setFilter] = useState("all");
-  const [query, setQuery] = useState("");
+  const [pick, setPick] = useState("");
+  const [note, setNote] = useState("");
+  const [editing, setEditing] = useState(null); // { id, note }
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
 
-  const mine = useMemo(() => {
+  const mine = maintenance.filter((r) => r.status === "active" && isMaintainer(r, currentUser?.id));
+
+  // The member's projects (from their assigned phases), with delivery progress
+  const myProjects = useMemo(() => {
     const ids = new Set((currentUser?.assignedProjectIds || []).map(String));
-    return (projects || [])
-      .filter((p) => ids.has(String(p.id)))
-      .sort(
-        (a, b) =>
-          (STATUS_ORDER[statusOf(a)] ?? 9) - (STATUS_ORDER[statusOf(b)] ?? 9) ||
-          String(a.projectName || "").localeCompare(String(b.projectName || ""))
-      );
-  }, [projects, currentUser]);
+    const map = new Map();
+    for (const p of projects || []) {
+      if (!ids.has(String(p.id))) continue;
+      const key = nameKey(p.projectName);
+      if (!key) continue;
+      const g = map.get(key) || { key, name: p.projectName, clientProjectId: p.clientProjectId || "", total: 0, delivered: 0 };
+      if (statusOf(p) !== "cancelled") g.total += 1;
+      if (statusOf(p) === "delivered") g.delivered += 1;
+      map.set(key, g);
+    }
+    return [...map.values()]
+      .map((g) => ({ ...g, record: maintenance.find((r) => r.status === "active" && r.projectKey === g.key) || null }))
+      .filter((g) => !(g.record && isMaintainer(g.record, currentUser?.id)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [projects, maintenance, currentUser]);
 
-  const maintCount = mine.filter(isMaintenance).length;
-  const shown = mine.filter((p) => {
-    if (filter !== "all" && phaseTypeOf(p) !== filter) return false;
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return [p.projectName, p.phase, p.orderId].filter(Boolean).some((v) => String(v).toLowerCase().includes(q));
-  });
+  const picked = myProjects.find((g) => g.key === pick) || null;
 
-  const chip = (key, label) => (
-    <button
-      key={key}
-      type="button"
-      onClick={() => setFilter(key)}
-      style={{
-        padding: "5px 12px",
-        borderRadius: 8,
-        border: `1px solid ${filter === key ? colors.accent : colors.border}`,
-        background: filter === key ? colors.accent : colors.panel2,
-        color: filter === key ? colors.onAccent : colors.text,
-        fontSize: 12,
-        fontWeight: 700,
-        cursor: "pointer",
-      }}
-    >
-      {label}
-    </button>
-  );
+  async function run(id, fn, okMsg) {
+    setBusy(id);
+    setError("");
+    setStatus("");
+    try {
+      await fn();
+      await onChanged?.();
+      setStatus(okMsg);
+      return true;
+    } catch (err) {
+      setError(err.message || "Could not save");
+      return false;
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function start() {
+    if (!picked) return;
+    const ok = await run(
+      "start",
+      () =>
+        picked.record
+          ? updateMaintenance(picked.record.id, { join: true })
+          : createMaintenance({ projectName: picked.name, clientProjectId: picked.clientProjectId, note }),
+      picked.record ? `You joined maintenance on “${picked.name}”` : `Started maintenance on “${picked.name}”`
+    );
+    if (ok) {
+      setPick("");
+      setNote("");
+    }
+  }
+
+  const btn = {
+    border: `1px solid ${colors.border}`,
+    background: colors.panel2,
+    color: colors.text,
+    borderRadius: 8,
+    padding: "5px 10px",
+    fontSize: 12,
+    fontWeight: 700,
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  };
+  const input = {
+    background: colors.panel2,
+    border: `1px solid ${colors.border}`,
+    borderRadius: 8,
+    padding: "7px 10px",
+    color: colors.text,
+    fontSize: 12.5,
+    outline: "none",
+    minWidth: 0,
+    boxSizing: "border-box",
+  };
 
   return (
     <div style={{ ...card, padding: "20px 22px", marginBottom: 16 }}>
       <h2 className="disp" style={{ margin: "0 0 4px", fontSize: 19, fontWeight: 800 }}>
-        My phases
+        My maintenance
       </h2>
       <div style={{ color: colors.muted, fontSize: 12.5, marginBottom: 14 }}>
-        Mark a phase as <b>Maintenance</b> when you are doing support work on it after delivery. Admins see it on the
-        Maintenance page.
+        Projects you maintain after delivery. Admins see them on the Maintenance page.
       </div>
 
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
-        {chip("all", `All ${mine.length}`)}
-        {chip("running", `Running ${mine.length - maintCount}`)}
-        {chip("maintenance", `Maintenance ${maintCount}`)}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            marginLeft: "auto",
-            background: colors.panel2,
-            border: `1px solid ${colors.border}`,
-            borderRadius: 8,
-            padding: "5px 9px",
-            flex: "1 1 160px",
-            maxWidth: 240,
-          }}
-        >
-          <Search size={13} color={colors.muted} />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search…"
-            style={{ background: "none", border: "none", outline: "none", color: colors.text, fontSize: 12.5, width: "100%" }}
-          />
-        </div>
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {shown.map((p) => (
-          <div
-            key={p.id}
-            style={{
-              border: `1px solid ${colors.border}`,
-              borderRadius: 12,
-              padding: "10px 12px",
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 10,
-              alignItems: "flex-start",
-              background: colors.panel2,
-            }}
-          >
-            <div style={{ flex: "1 1 200px", minWidth: 0 }}>
-              <button
-                type="button"
-                onClick={() => onOpenPhase?.(p.id)}
-                style={{ background: "none", border: "none", padding: 0, color: colors.text, fontWeight: 700, fontSize: 13.5, cursor: "pointer", textAlign: "left" }}
-              >
-                {p.projectName || "Untitled"}
-              </button>
-              <div style={{ fontSize: 12, color: colors.muted, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 2 }}>
-                <span>{p.phase || "Phase"}</span>
-                <span>·</span>
-                <span>{STATUS_LABEL[statusOf(p)] || "WIP"}</span>
-                <IssueBadge issue={p.issue} compact />
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
+        {mine.map((r) => {
+          const others = (r.members || []).filter((m) => m.userId !== currentUser?.id).map((m) => m.name);
+          const isEditing = editing?.id === r.id;
+          return (
+            <div key={r.id} style={{ border: `1px solid ${colors.border}`, borderRadius: 12, padding: "10px 12px", background: colors.panel2, display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
+                <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>{r.projectName}</div>
+                  <div style={{ fontSize: 12, color: colors.muted }}>
+                    Since {formatShortDate(r.startedAt) || "—"}
+                    {others.length ? ` · with ${others.join(", ")}` : ""}
+                  </div>
+                </div>
+                {!isEditing ? (
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button type="button" style={btn} onClick={() => setEditing({ id: r.id, note: r.note || "" })}>
+                      Edit note
+                    </button>
+                    <button
+                      type="button"
+                      style={btn}
+                      disabled={busy === r.id}
+                      onClick={() => run(r.id, () => updateMaintenance(r.id, { leave: true }), `You left “${r.projectName}”`)}
+                    >
+                      Leave
+                    </button>
+                  </div>
+                ) : null}
               </div>
-              {isMaintenance(p) && p.maintenance?.note ? (
-                <div style={{ fontSize: 12, color: colors.text, marginTop: 4 }}>{p.maintenance.note}</div>
+              {isEditing ? (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <input
+                    id={`my-maint-note-${r.id}`}
+                    autoFocus
+                    value={editing.note}
+                    maxLength={2000}
+                    onChange={(e) => setEditing({ ...editing, note: e.target.value })}
+                    style={{ ...input, flex: "1 1 220px" }}
+                  />
+                  <button
+                    type="button"
+                    style={{ ...btn, border: "none", background: colors.accent, color: colors.onAccent }}
+                    disabled={busy === r.id}
+                    onClick={async () => {
+                      if (await run(r.id, () => updateMaintenance(r.id, { note: editing.note }), "Note saved")) setEditing(null);
+                    }}
+                  >
+                    Save
+                  </button>
+                  <button type="button" style={btn} onClick={() => setEditing(null)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : r.note ? (
+                <div style={{ fontSize: 12.5, whiteSpace: "pre-wrap" }}>{r.note}</div>
               ) : null}
             </div>
-            {onClassify ? (
-              <PhaseTypeSwitch phase={p} canEdit size="sm" onChange={(payload) => onClassify(p.id, payload)} />
-            ) : (
-              <TypePill type={phaseTypeOf(p)} />
-            )}
-          </div>
-        ))}
-        {!shown.length ? (
-          <div style={{ fontSize: 13, color: colors.muted, padding: "10px 2px" }}>
-            {mine.length ? "No phase matches." : "No phases are assigned to you yet."}
-          </div>
-        ) : null}
+          );
+        })}
+        {!mine.length ? <div style={{ fontSize: 13, color: colors.muted }}>You are not maintaining any project.</div> : null}
       </div>
+
+      <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 6 }}>Start or join maintenance</div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <select id="my-maint-project" value={pick} onChange={(e) => setPick(e.target.value)} style={{ ...input, flex: "2 1 240px", cursor: "pointer" }}>
+          <option value="">Select one of your projects…</option>
+          {myProjects.map((g) => (
+            <option key={g.key} value={g.key}>
+              {g.name} · {g.delivered}/{g.total} delivered{g.record ? " · in maintenance, join" : ""}
+            </option>
+          ))}
+        </select>
+        {!picked?.record ? (
+          <input
+            id="my-maint-new-note"
+            value={note}
+            maxLength={2000}
+            placeholder="Note (optional)"
+            onChange={(e) => setNote(e.target.value)}
+            style={{ ...input, flex: "2 1 200px" }}
+          />
+        ) : null}
+        <button
+          type="button"
+          disabled={!picked || busy === "start"}
+          onClick={start}
+          style={{ ...btn, border: "none", background: colors.accent, color: colors.onAccent, opacity: picked ? 1 : 0.5, padding: "7px 14px" }}
+        >
+          {busy === "start" ? "Saving…" : picked?.record ? "Join" : "Start maintenance"}
+        </button>
+      </div>
+      {picked && picked.delivered < picked.total ? (
+        <div style={{ fontSize: 12, color: colors.muted, marginTop: 6 }}>
+          {picked.total - picked.delivered} phase(s) of this project are not delivered yet.
+        </div>
+      ) : null}
+      {error ? <div style={{ color: colors.late, fontSize: 12.5, marginTop: 8 }}>{error}</div> : null}
+      {status ? <div style={{ color: colors.delivered, fontSize: 12.5, marginTop: 8 }}>{status}</div> : null}
     </div>
   );
 }
 
-export default function UserProfile({ currentUser, onUpdateUser, projects = [], onClassify = null, onOpenPhase = null }) {
+export default function UserProfile({ currentUser, onUpdateUser, projects = [], maintenance = [], onMaintenanceChanged = null }) {
   const { colors, card } = useTheme();
   const roleColor = roleBadgeColor(currentUser?.role, colors);
   const [githubUsername, setGithubUsername] = useState(currentUser?.githubUsername || "");
@@ -197,7 +268,7 @@ export default function UserProfile({ currentUser, onUpdateUser, projects = [], 
   return (
     <div style={{ padding: "20px 16px 48px", maxWidth: isMemberRole(currentUser) ? 760 : 600, margin: "0 auto", width: "100%", boxSizing: "border-box" }}>
       {isMemberRole(currentUser) ? (
-        <MyPhases currentUser={currentUser} projects={projects} onClassify={onClassify} onOpenPhase={onOpenPhase} />
+        <MyMaintenance currentUser={currentUser} projects={projects} maintenance={maintenance} onChanged={onMaintenanceChanged} />
       ) : null}
       <div style={{ ...card, padding: "20px 22px", marginBottom: 16 }}>
         <h1 className="disp" style={{ margin: "0 0 6px", fontSize: 24, fontWeight: 800 }}>

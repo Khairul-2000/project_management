@@ -4,7 +4,8 @@ import { listTeamDirectory } from "../lib/auth";
 import { MONTHS } from "../lib/constants";
 import { useTheme } from "../lib/theme";
 import { fmtMoney } from "../lib/utils";
-import { isIssue, isMaintenance } from "../lib/phaseTypes";
+import { isIssue } from "../lib/issues";
+import { activeInPeriod, maintenanceProjectValue } from "../lib/maintenance";
 
 function periodLabel(month, year) {
   const m = month !== "All" ? MONTHS[Number(month) - 1] : "";
@@ -41,10 +42,12 @@ function countPeople(phases, members) {
 
 /**
  * Dashboard section for the selected month / year:
- * team members working, maintenance phases (count + value), issue phases (count + value).
+ * team members working, maintenance projects (count + total project value), issue phases (count + value).
  */
 export default function TeamSupportStrip({
   phases = [],
+  allPhases = [],
+  maintenance = [],
   selectedMonth = "All",
   selectedYear = "All",
   canViewFinancials = true,
@@ -62,11 +65,13 @@ export default function TeamSupportStrip({
       cancelled = true;
     };
   }, []);
-  const maint = phases.filter(isMaintenance);
+  // Maintenance is per project: those under maintenance during the period, valued at the whole project
+  const maint = maintenance.filter((r) => activeInPeriod(r, selectedMonth, selectedYear));
+  const maintValue = maint.reduce((sum, r) => sum + maintenanceProjectValue(r, allPhases), 0);
+  const maintPeople = new Set(maint.flatMap((r) => (r.members || []).map((m) => m.userId || `name:${String(m.name).toLowerCase()}`))).size;
   const issues = phases.filter(isIssue);
   const sum = (list) => list.reduce((s, p) => s + Number(p.price || 0), 0);
   const people = countPeople(phases, members);
-  const maintPeople = countPeople(maint, members);
 
   const items = [
     {
@@ -81,7 +86,7 @@ export default function TeamSupportStrip({
       label: "Maintenance",
       value: maint.length,
       sub: canViewFinancials
-        ? `${fmtMoney(sum(maint))} · ${maintPeople} member${maintPeople === 1 ? "" : "s"}`
+        ? `${fmtMoney(maintValue)} project value · ${maintPeople} member${maintPeople === 1 ? "" : "s"}`
         : `${maintPeople} member${maintPeople === 1 ? "" : "s"} on maintenance`,
       color: colors.text,
       Icon: Wrench,

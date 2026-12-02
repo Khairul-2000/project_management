@@ -1,4 +1,4 @@
-import { getFilterMonthYear, getProjectStack, statusOf } from "./utils";
+import { getFilterMonthYear, getMonthYearFromSheetTab, getProjectStack, monthViewOf, statusOf } from "./utils";
 
 const monthFormatter = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit" });
 
@@ -68,6 +68,28 @@ function analyticsMonthYear(project) {
   return getFilterMonthYear(project);
 }
 
+/**
+ * Every month an order appears in (an order carried from Nov into Dec counts in both),
+ * each with that month's status and amount.
+ */
+function monthRowsOf(project) {
+  const apps = Array.isArray(project.sheetAppearances) ? project.sheetAppearances : [];
+  const candidates = apps.length
+    ? apps.map((a) =>
+        String(a.sheetGid) === String(project.sheetGid) ? getFilterMonthYear(project) : getMonthYearFromSheetTab(a.sheetTab)
+      )
+    : [analyticsMonthYear(project)];
+  const out = [];
+  const seen = new Set();
+  for (const { month, year } of candidates) {
+    if (!month || !year || seen.has(`${year}-${month}`)) continue;
+    seen.add(`${year}-${month}`);
+    const row = apps.length ? monthViewOf(project, month, year) : project;
+    if (row) out.push({ month, year, row });
+  }
+  return out;
+}
+
 function fillMonthRange(map) {
   if (!map.size) return;
   const keys = [...map.keys()].sort();
@@ -94,19 +116,15 @@ export function buildAnalytics(projects) {
   const monthlyMap = new Map();
 
   rows.forEach((project) => {
-    const { month, year } = analyticsMonthYear(project);
-    if (!month || !year) return;
-    const current = ensureMonth(monthlyMap, month, year);
-    current.projects += 1;
-    current.value += amount(project);
-  });
-
-  delivered.forEach((project) => {
-    const { month, year } = analyticsMonthYear(project);
-    if (!month || !year) return;
-    const current = ensureMonth(monthlyMap, month, year);
-    current.delivered += 1;
-    current.deliveredValue += amount(project);
+    for (const { month, year, row } of monthRowsOf(project)) {
+      const current = ensureMonth(monthlyMap, month, year);
+      current.projects += 1;
+      current.value += amount(row);
+      if (statusOf(row) === "delivered") {
+        current.delivered += 1;
+        current.deliveredValue += amount(row);
+      }
+    }
   });
 
   fillMonthRange(monthlyMap);

@@ -114,6 +114,44 @@ export function getFilterMonthYear(project) {
   return getProjectMonthYear(project?.date);
 }
 
+/**
+ * The phase as it looks in the selected month / year.
+ * An order can sit in several month tabs (WIP carried from Nov into Dec). `sheetAppearances`
+ * (newest first) holds each tab's status and amount; the newest tab inside the period is used.
+ * Returns null when the phase is not in the period. With no period, returns the phase itself.
+ * A row taken from an older tab carries `_monthView: true`; never save it back as-is.
+ */
+export function monthViewOf(p, selectedMonth = "All", selectedYear = "All") {
+  const inPeriod = ({ month, year }) =>
+    (selectedMonth === "All" || month === selectedMonth) && (selectedYear === "All" || year === selectedYear);
+  const apps = Array.isArray(p?.sheetAppearances) ? p.sheetAppearances : [];
+  if (selectedMonth === "All" && selectedYear === "All") return p;
+  if (!apps.length) return inPeriod(getFilterMonthYear(p)) ? p : null;
+
+  for (const a of apps) {
+    const own = a.sheetGid != null && String(a.sheetGid) === String(p.sheetGid);
+    const my = own
+      ? getFilterMonthYear(p)
+      : (() => {
+          const fromTab = getMonthYearFromSheetTab(a.sheetTab);
+          return fromTab.month && fromTab.year ? fromTab : getProjectMonthYear(p.date);
+        })();
+    if (!inPeriod(my)) continue;
+    // The record's own (newest) tab: use the live record, which keeps dashboard edits
+    if (own) return p;
+    return {
+      ...p,
+      sheetTab: a.sheetTab,
+      sheetGid: a.sheetGid,
+      ...(a.teamLeadStatus !== undefined ? { teamLeadStatus: a.teamLeadStatus } : {}),
+      ...(a.salesStatus !== undefined ? { salesStatus: a.salesStatus } : {}),
+      ...(a.price !== undefined ? { price: a.price } : {}),
+      _monthView: true,
+    };
+  }
+  return null;
+}
+
 /** Normalize possibility flag to Yes | No. */
 export function normalizePossibility(value) {
   const v = String(value || "").trim().toLowerCase();

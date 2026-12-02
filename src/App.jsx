@@ -40,6 +40,7 @@ import {
   deriveStack,
   getDeveloperRole,
   getFilterMonthYear,
+  monthViewOf,
   getProjectStack,
   normalizeProjects,
   normalizePossibility,
@@ -485,8 +486,10 @@ export default function Dashboard() {
 
   function handleInlineStatusChange(project, nextStatus) {
     const status = normalizeStatusLabel(nextStatus);
+    // A month view row may carry an older tab's status/amount; always edit the real record
+    const base = projects.find((p) => p.id === project.id) || project;
     const updated = {
-      ...project,
+      ...base,
       teamLeadStatus: status,
       salesStatus: status,
     };
@@ -549,7 +552,8 @@ export default function Dashboard() {
   }
 
   const monthFilteredProjects = useMemo(() => {
-    return projects.filter((p) => {
+    const rows = [];
+    for (const p of projects) {
       if (!isAdmin && memberOnlyView && currentUser) {
         const assignedIds = new Set((currentUser.assignedProjectIds || []).map(String));
         const uName = (currentUser.name || "").toLowerCase();
@@ -558,13 +562,13 @@ export default function Dashboard() {
           const mName = (m.name || "").toLowerCase();
           return mName.includes(uName) || mName.includes(uUser);
         });
-        if (!assignedIds.has(String(p.id)) && !inTeam) return false;
+        if (!assignedIds.has(String(p.id)) && !inTeam) continue;
       }
-      const { month, year } = getFilterMonthYear(p);
-      if (selectedMonth !== "All" && month !== selectedMonth) return false;
-      if (selectedYear !== "All" && year !== selectedYear) return false;
-      return true;
-    });
+      // Each order once per period, as it looked in that period's newest tab
+      const row = monthViewOf(p, selectedMonth, selectedYear);
+      if (row) rows.push(row);
+    }
+    return rows;
   }, [projects, selectedMonth, selectedYear, isAdmin, memberOnlyView, currentUser]);
 
   const filtered = useMemo(() => {
@@ -724,7 +728,9 @@ export default function Dashboard() {
     setModalOpen(true);
   }
 
-  function openEdit(p) {
+  function openEdit(viewRow) {
+    // A month view row may carry an older tab's status/amount; always edit the real record
+    const p = projects.find((x) => x.id === viewRow.id) || viewRow;
     const nonSupMembers = p.teamMembers
       ? p.teamMembers.filter((m) => m.role !== "Supervisor").map((m) => m.name).join(", ")
       : "";

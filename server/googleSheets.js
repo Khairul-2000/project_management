@@ -464,11 +464,30 @@ export function mapValuesToProjects(values, sheetTitle, sheetGid) {
   return mapped;
 }
 
-function dedupeMappedRows(rows) {
+/** What one tab's row said about an order (an order can sit in several month tabs). */
+function appearanceOf(row) {
+  const a = { sheetTab: row.sheetTab, sheetGid: row.sheetGid };
+  if (row.teamLeadStatus !== undefined) a.teamLeadStatus = row.teamLeadStatus;
+  if (row.salesStatus !== undefined) a.salesStatus = row.salesStatus;
+  if (row.price !== undefined) a.price = row.price;
+  return a;
+}
+
+/**
+ * One record per order. Rows arrive newest tab first, so the newest row wins;
+ * every tab the order appears in is kept in `sheetAppearances` (newest first) so a
+ * month view can show the order with that month's status and amount.
+ */
+export function dedupeMappedRows(rows) {
   const map = new Map();
   for (const row of rows) {
     const key = matchKey(row);
-    if (!map.has(key)) map.set(key, row);
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, { ...row, sheetAppearances: [appearanceOf(row)] });
+    } else if (!existing.sheetAppearances.some((a) => a.sheetGid === row.sheetGid)) {
+      existing.sheetAppearances.push(appearanceOf(row));
+    }
   }
   return [...map.values()];
 }

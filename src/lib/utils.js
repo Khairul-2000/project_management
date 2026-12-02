@@ -76,7 +76,8 @@ const MONTH_NAME_TO_NUM = {
 export function getMonthYearFromSheetTab(sheetTab) {
   const value = String(sheetTab || "").trim();
   if (!value) return { month: null, year: null };
-  const match = value.match(/\b([A-Za-z]+)\s+(\d{4})\b/);
+  // "STA Nov 2026", "STA DEC2026", "Dec-2026"
+  const match = value.match(/\b([A-Za-z]+)[\s\-_.]*(\d{4})\b/);
   if (!match) return { month: null, year: null };
   const month = MONTH_NAME_TO_NUM[match[1].toLowerCase()] || null;
   const year = Number(match[2]) || null;

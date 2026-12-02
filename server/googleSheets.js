@@ -413,16 +413,16 @@ async function listSheetTabs(sheets, spreadsheetId) {
 }
 
 function tabSortKey(title) {
-  const m = String(title).match(/\b([A-Za-z]+)\s+(\d{4})\b/);
+  const m = String(title).match(/\b([A-Za-z]+)[\s\-_.]*(\d{4})\b/);
   if (!m) return 0;
   const month = MONTH_INDEX[m[1].toLowerCase()] || 0;
   const year = Number(m[2]) || 0;
   return year * 100 + month;
 }
 
-/** "Nov 2026" or "STA Nov 2026" — a plain month tab (not "WIP Nov 2026", "Member", ...). */
+/** "Nov 2026", "STA Nov 2026", "STA DEC2026", "Dec-2026" — a plain month tab (not "WIP Nov 2026", "Member", ...). */
 function isMonthTab(title) {
-  const m = String(title).trim().match(/^(?:STA\s+)?([A-Za-z]+)\s+(\d{4})$/i);
+  const m = String(title).trim().match(/^(?:STA\s+)?([A-Za-z]+)[\s\-_.]*(\d{4})$/i);
   return Boolean(m && MONTH_INDEX[m[1].toLowerCase()]);
 }
 

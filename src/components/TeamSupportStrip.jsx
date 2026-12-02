@@ -5,7 +5,7 @@ import { MONTHS } from "../lib/constants";
 import { useTheme } from "../lib/theme";
 import { fmtMoney } from "../lib/utils";
 import { isIssue } from "../lib/issues";
-import { activeInPeriod, maintenanceProjectValue } from "../lib/maintenance";
+import { isActive, maintenanceProjectValue } from "../lib/maintenance";
 
 function periodLabel(month, year) {
   const m = month !== "All" ? MONTHS[Number(month) - 1] : "";
@@ -41,13 +41,14 @@ function countPeople(phases, members) {
 }
 
 /**
- * Dashboard section for the selected month / year:
- * team members working, maintenance projects (count + total project value), issue phases (count + value).
+ * Dashboard section. Team members follow the selected month / year; maintenance projects
+ * (count + total project value) and issue phases (count + value) are always the current totals.
  */
 export default function TeamSupportStrip({
   phases = [],
   allPhases = [],
   maintenance = [],
+  standaloneIssues = [],
   selectedMonth = "All",
   selectedYear = "All",
   canViewFinancials = true,
@@ -65,17 +66,19 @@ export default function TeamSupportStrip({
       cancelled = true;
     };
   }, []);
-  // Maintenance is per project: those under maintenance during the period, valued at the whole project
-  const maint = maintenance.filter((r) => activeInPeriod(r, selectedMonth, selectedYear));
+  // Maintenance and issues are current state, not tied to the selected month:
+  // a maintenance project counts until it is ended, an issue until it is resolved.
+  const maint = maintenance.filter(isActive);
   const maintValue = maint.reduce((sum, r) => sum + maintenanceProjectValue(r, allPhases), 0);
   const maintPeople = new Set(maint.flatMap((r) => (r.members || []).map((m) => m.userId || `name:${String(m.name).toLowerCase()}`))).size;
-  const issues = phases.filter(isIssue);
+  const issues = allPhases.filter(isIssue);
   const sum = (list) => list.reduce((s, p) => s + Number(p.price || 0), 0);
   const people = countPeople(phases, members);
 
   const items = [
     {
       label: "Team members",
+      scope: periodLabel(selectedMonth, selectedYear),
       value: people,
       sub: `${members.length ? `of ${members.length} active · ` : ""}${phases.length} phase${phases.length === 1 ? "" : "s"}`,
       color: colors.text,
@@ -84,6 +87,7 @@ export default function TeamSupportStrip({
     },
     {
       label: "Maintenance",
+      scope: "Current",
       value: maint.length,
       sub: canViewFinancials
         ? `${fmtMoney(maintValue)} project value · ${maintPeople} member${maintPeople === 1 ? "" : "s"}`
@@ -96,9 +100,13 @@ export default function TeamSupportStrip({
     },
     {
       label: "Issues",
-      value: issues.length,
-      sub: canViewFinancials ? `${fmtMoney(sum(issues))} at risk` : `${issues.length} flagged phase${issues.length === 1 ? "" : "s"}`,
-      color: issues.length ? colors.late : colors.text,
+      scope: "Current",
+      // Phase issues carry a value; typed (standalone) issues only count
+      value: issues.length + standaloneIssues.length,
+      sub: canViewFinancials
+        ? `${fmtMoney(sum(issues))} at risk`
+        : `${issues.length + standaloneIssues.length} flagged`,
+      color: issues.length + standaloneIssues.length ? colors.late : colors.text,
       Icon: AlertTriangle,
       tint: `${colors.late}22`,
       iconColor: colors.late,
@@ -110,7 +118,6 @@ export default function TeamSupportStrip({
     <div style={{ marginBottom: 16 }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, margin: "0 2px 8px" }}>
         <div style={{ fontSize: 13, fontWeight: 800 }}>Team &amp; support</div>
-        <div style={{ fontSize: 12, color: colors.muted, fontWeight: 600 }}>{periodLabel(selectedMonth, selectedYear)}</div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
         {items.map((k) => {
@@ -136,7 +143,12 @@ export default function TeamSupportStrip({
               }}
             >
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
-                <div style={{ color: colors.muted, fontSize: 12, fontWeight: 650 }}>{k.label}</div>
+                <div style={{ color: colors.muted, fontSize: 12, fontWeight: 650 }}>
+                  {k.label}
+                  <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 9999, background: colors.panel2, border: `1px solid ${colors.border}` }}>
+                    {k.scope}
+                  </span>
+                </div>
                 <div
                   style={{
                     width: 32,

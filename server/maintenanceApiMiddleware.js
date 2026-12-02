@@ -9,6 +9,7 @@ import { projectNameKey } from "./clientProjectsStore.js";
 import {
   deleteMaintenance,
   findMaintenance,
+  linkMembersToUsers,
   listMaintenance,
   migratePhaseMaintenance,
   updateMaintenance,
@@ -134,7 +135,10 @@ async function handle(req, res, pathname) {
   // ---- List ----
   if (pathname === "/api/maintenance" && req.method === "GET") {
     const phases = readPhases();
-    if (migratePhaseMaintenance(phases)) refreshAssignments();
+    const migrated = migratePhaseMaintenance(phases);
+    // Name-only members (no account matched at import) link to the account with the same name
+    const linked = linkMembersToUsers(listUsers());
+    if (migrated || linked) refreshAssignments();
     return sendJson(res, 200, { maintenance: visibleTo(user, listMaintenance(), phases) });
   }
 

@@ -339,3 +339,29 @@ export async function importMaintenance(payload) {
     "Import failed"
   );
 }
+
+// ---------------------------------------------------------------------------
+// Standalone issues (typed project, not a dashboard phase)
+// ---------------------------------------------------------------------------
+export async function listStandaloneIssues() {
+  const data = await jsonOrThrow(await fetch("/api/issues", opts), "Could not load issues");
+  return Array.isArray(data.issues) ? data.issues : [];
+}
+
+export async function createStandaloneIssue(payload) {
+  return jsonOrThrow(
+    await fetch("/api/issues", { ...opts, method: "POST", headers: jsonHeaders, body: JSON.stringify(payload) }),
+    "Could not save the issue"
+  );
+}
+
+export async function updateStandaloneIssue(id, patch) {
+  return jsonOrThrow(
+    await fetch(`/api/issues/${encodeURIComponent(id)}`, { ...opts, method: "PATCH", headers: jsonHeaders, body: JSON.stringify(patch) }),
+    "Could not update the issue"
+  );
+}
+
+export async function deleteStandaloneIssue(id) {
+  return jsonOrThrow(await fetch(`/api/issues/${encodeURIComponent(id)}`, { ...opts, method: "DELETE" }), "Could not resolve the issue");
+}

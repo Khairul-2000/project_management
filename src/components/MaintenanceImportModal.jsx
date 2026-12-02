@@ -98,11 +98,15 @@ export default function MaintenanceImportModal({ data, onClose, onImport }) {
                     >
                       <option value="">No account (keep the name only)</option>
                       <option value="-">Skip this person</option>
-                      {(data.users || []).map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name}
-                        </option>
-                      ))}
+                      {(data.users || [])
+                        // Active accounts only; keep a disabled account the sheet name already matched
+                        .filter((u) => u.active !== false || u.id === m.userId)
+                        .map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name}
+                            {u.active === false ? " (disabled)" : ""}
+                          </option>
+                        ))}
                     </select>
                     {check ? <span style={{ fontSize: 10.5, fontWeight: 800, color: colors.wip }}>CHECK</span> : null}
                   </label>

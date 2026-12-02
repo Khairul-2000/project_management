@@ -8,6 +8,7 @@ import { clientProjectsApiMiddleware } from "./server/clientProjectsApiMiddlewar
 import { agentApiMiddleware } from "./server/agentApiMiddleware.js";
 import { deliveryMessageApiMiddleware } from "./server/deliveryMessageApiMiddleware.js";
 import { maintenanceApiMiddleware } from "./server/maintenanceApiMiddleware.js";
+import { issuesApiMiddleware } from "./server/issuesApiMiddleware.js";
 import { getRequestUser } from "./server/authApiMiddleware.js";
 import { sendJson } from "./server/httpHelpers.js";
 
@@ -37,6 +38,7 @@ function apiPlugin() {
       server.middlewares.use(agentApiMiddleware);
       server.middlewares.use(deliveryMessageApiMiddleware);
       server.middlewares.use(maintenanceApiMiddleware);
+      server.middlewares.use(issuesApiMiddleware);
       server.middlewares.use(blockPublicProjectsJson);
     },
     configurePreviewServer(server) {
@@ -48,6 +50,7 @@ function apiPlugin() {
       server.middlewares.use(agentApiMiddleware);
       server.middlewares.use(deliveryMessageApiMiddleware);
       server.middlewares.use(maintenanceApiMiddleware);
+      server.middlewares.use(issuesApiMiddleware);
       server.middlewares.use(blockPublicProjectsJson);
     },
   };

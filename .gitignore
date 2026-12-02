@@ -6,3 +6,4 @@ dist
 data/users.json
 projects.json
 data/maintenance.json
+data/issues.json

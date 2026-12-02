@@ -6,7 +6,7 @@ import { isAdminRole, isSuperAdmin, canDeleteUsers, roleLabel, roleBadgeColor } 
 import { GitHubIcon, GitLabIcon } from "./GitIcons";
 import { saveStoredUsers } from "../lib/clientStorage";
 import { statusOf } from "../lib/utils";
-import { formatShortDate } from "../lib/issues";
+import { formatShortDate, isIssue } from "../lib/issues";
 import { isMaintainer } from "../lib/maintenance";
 import { IssueBadge } from "./IssueControls";
 
@@ -37,7 +37,7 @@ function GroupHeading({ label, count, tone, colors }) {
   );
 }
 
-export default function UsersAdmin({ projects = [], clientProjects = [], maintenance = [], currentUser, onOpenPhase, onOpenMaintenance }) {
+export default function UsersAdmin({ projects = [], clientProjects = [], maintenance = [], standaloneIssues = [], currentUser, onOpenPhase, onOpenMaintenance }) {
   const { colors, card } = useTheme();
   const [users, setUsers] = useState([]);
   const [error, setError] = useState("");
@@ -924,6 +924,12 @@ export default function UsersAdmin({ projects = [], clientProjects = [], mainten
                 if (assignShowAll) return list.map(renderRow);
                 // Assigned view: running phases, other assigned phases, and maintenance projects
                 const maintained = maintenance.filter((r) => r.status === "active" && isMaintainer(r, assigningUser.id));
+                const assignedNow = new Set((assigningUser.assignedProjectIds || []).map(String));
+                const userPhases = projects.filter((p) => assignedNow.has(String(p.id)));
+                const issuePhases = userPhases.filter(isIssue);
+                // Typed issues match by project name to the projects this user works on
+                const userProjectKeys = new Set(userPhases.map((p) => String(p.projectName || "").trim().toLowerCase()));
+                const typedIssues = standaloneIssues.filter((i) => userProjectKeys.has(i.projectKey));
                 if (!assignVisibleIds.size && !maintained.length) return null;
                 const groups = [
                   { key: "running", label: "Running", tone: colors.wip, rows: list.filter((p) => statusOf(p) === "wip"), empty: "No running phases." },
@@ -977,6 +983,57 @@ export default function UsersAdmin({ projects = [], clientProjects = [], mainten
                         ))
                       ) : (
                         <div style={{ fontSize: 12, color: colors.muted, padding: "4px 4px 6px" }}>Not maintaining any project.</div>
+                      )}
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 6 }}>
+                      <GroupHeading label="Issues" count={issuePhases.length + typedIssues.length} tone={colors.late} colors={colors} />
+                      {typedIssues.map((i) => (
+                        <div
+                          key={i.id}
+                          style={{ padding: "8px 10px", borderRadius: 8, background: `${colors.late}0f`, border: `1px solid ${colors.late}44` }}
+                        >
+                          <div style={{ fontSize: 13, fontWeight: 700 }}>
+                            {i.projectName} <span style={{ fontWeight: 500, color: colors.muted }}>· {i.phase || "Project"}</span>
+                          </div>
+                          <div style={{ fontSize: 11.5, color: colors.text }}>{i.reason}</div>
+                          <div style={{ fontSize: 11, color: colors.muted }}>
+                            Flagged {formatShortDate(i.flaggedAt) || ""}
+                            {i.flaggedByName ? ` by ${i.flaggedByName}` : ""}
+                          </div>
+                        </div>
+                      ))}
+                      {issuePhases.length ? (
+                        issuePhases.map((p) => (
+                          <div
+                            key={p.id}
+                            style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 8, background: `${colors.late}0f`, border: `1px solid ${colors.late}44` }}
+                          >
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ fontSize: 13, fontWeight: 700 }}>
+                                {p.projectName} <span style={{ fontWeight: 500, color: colors.muted }}>· {p.phase || "Phase"}</span>
+                              </div>
+                              <div style={{ fontSize: 11.5, color: colors.text }}>{p.issue.reason}</div>
+                              <div style={{ fontSize: 11, color: colors.muted }}>
+                                Flagged {formatShortDate(p.issue.flaggedAt) || ""}
+                                {p.issue.flaggedByName ? ` by ${p.issue.flaggedByName}` : ""}
+                              </div>
+                            </div>
+                            {onOpenPhase ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssigningUser(null);
+                                  onOpenPhase(p.id);
+                                }}
+                                style={{ background: "none", border: "none", color: colors.muted, cursor: "pointer", fontSize: 11.5, fontWeight: 700 }}
+                              >
+                                Open
+                              </button>
+                            ) : null}
+                          </div>
+                        ))
+                      ) : typedIssues.length ? null : (
+                        <div style={{ fontSize: 12, color: colors.muted, padding: "4px 4px 6px" }}>No issues on this user's phases.</div>
                       )}
                     </div>
                   </>

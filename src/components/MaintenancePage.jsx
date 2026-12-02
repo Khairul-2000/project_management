@@ -3,7 +3,7 @@ import { Search, Plus, Wrench, AlertTriangle, X, Download, Trash2 } from "lucide
 import { useTheme } from "../lib/theme";
 import { fmtMoney, statusOf } from "../lib/utils";
 import { formatShortDate } from "../lib/issues";
-import { activeInPeriod, maintenanceProjectValue, phasesOfMaintenance } from "../lib/maintenance";
+import { isActive, maintenanceProjectValue, phasesOfMaintenance } from "../lib/maintenance";
 import { listTeamDirectory } from "../lib/auth";
 import {
   createMaintenance,
@@ -43,13 +43,14 @@ export default function MaintenancePage({
   const [status, setStatus] = useState("");
   const [editing, setEditing] = useState(null); // draft of one record
   const [adding, setAdding] = useState(false);
-  const [addDraft, setAddDraft] = useState({ clientProjectId: "", memberIds: [], note: "", remaining: "" });
+  const [addDraft, setAddDraft] = useState({ projectText: "", memberIds: [], note: "", remaining: "" });
   const [confirmDeleteId, setConfirmDeleteId] = useState("");
   const [importData, setImportData] = useState(null);
   const [importLoading, setImportLoading] = useState(false);
 
   useEffect(() => {
     if (!canEdit) return;
+    // Active accounts only (staff included); disabled accounts are not offered
     listTeamDirectory({ includeStaff: true })
       .then((list) => setUsers((list || []).slice().sort((a, b) => a.name.localeCompare(b.name))))
       .catch(() => {});
@@ -91,7 +92,7 @@ export default function MaintenancePage({
     [records]
   );
   const activeValue = useMemo(
-    () => records.filter((r) => activeInPeriod(r)).reduce((s, r) => s + maintenanceProjectValue(r, phases), 0),
+    () => records.filter(isActive).reduce((s, r) => s + maintenanceProjectValue(r, phases), 0),
     [records, phases]
   );
 
@@ -129,27 +130,33 @@ export default function MaintenancePage({
     if (ok) setEditing(null);
   }
 
+  // Typed or picked: a name matching a dashboard project links to it; any other name is added unlinked
+  const addMatch = useMemo(() => {
+    const v = addDraft.projectText.trim().toLowerCase();
+    return v ? clientProjects.find((c) => String(c.projectName || "").trim().toLowerCase() === v) || null : null;
+  }, [addDraft.projectText, clientProjects]);
+
   async function saveAdd() {
-    const cp = clientProjects.find((c) => c.id === addDraft.clientProjectId);
-    if (!cp) {
-      setError("Choose a project.");
+    const name = addMatch ? addMatch.projectName : addDraft.projectText.trim();
+    if (!name) {
+      setError("Type or pick a project.");
       return;
     }
     const ok = await run(
       "new",
       () =>
         createMaintenance({
-          projectName: cp.projectName,
-          clientProjectId: cp.id,
+          projectName: name,
+          clientProjectId: addMatch ? addMatch.id : "",
           memberIds: addDraft.memberIds,
           note: addDraft.note,
           remaining: addDraft.remaining === "" ? null : Number(addDraft.remaining),
         }),
-      `Added “${cp.projectName}” to maintenance`
+      `Added “${name}” to maintenance`
     );
     if (ok) {
       setAdding(false);
-      setAddDraft({ clientProjectId: "", memberIds: [], note: "", remaining: "" });
+      setAddDraft({ projectText: "", memberIds: [], note: "", remaining: "" });
     }
   }
 
@@ -294,22 +301,30 @@ export default function MaintenancePage({
         {adding && canEdit ? (
           <div style={{ border: `1px solid ${colors.border}`, borderRadius: 12, padding: 12, display: "flex", flexDirection: "column", gap: 8, background: colors.panel2 }}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <select
-                id="maint-add-project"
-                value={addDraft.clientProjectId}
-                onChange={(e) => setAddDraft({ ...addDraft, clientProjectId: e.target.value })}
-                style={{ ...inputStyle, flex: "2 1 240px", background: colors.panel, cursor: "pointer" }}
-              >
-                <option value="">Select project…</option>
-                {clientProjects
-                  .slice()
-                  .sort((a, b) => String(a.projectName).localeCompare(String(b.projectName)))
-                  .map((cp) => (
-                    <option key={cp.id} value={cp.id}>
-                      {cp.projectName}
-                    </option>
-                  ))}
-              </select>
+              <div style={{ flex: "2 1 240px", display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                <input
+                  id="maint-add-project"
+                  autoFocus
+                  list="maint-project-options"
+                  value={addDraft.projectText}
+                  placeholder="Type a project name or pick one"
+                  onChange={(e) => setAddDraft({ ...addDraft, projectText: e.target.value })}
+                  style={{ ...inputStyle, background: colors.panel }}
+                />
+                <datalist id="maint-project-options">
+                  {clientProjects
+                    .slice()
+                    .sort((a, b) => String(a.projectName).localeCompare(String(b.projectName)))
+                    .map((cp) => (
+                      <option key={cp.id} value={cp.projectName} />
+                    ))}
+                </datalist>
+                {addDraft.projectText.trim() ? (
+                  <span style={{ fontSize: 11.5, color: addMatch ? colors.delivered : colors.muted }}>
+                    {addMatch ? "Linked to this dashboard project." : "Not in the dashboard: it will be added as not linked. You can link it later with Edit."}
+                  </span>
+                ) : null}
+              </div>
               <input
                 id="maint-add-remaining"
                 type="number"

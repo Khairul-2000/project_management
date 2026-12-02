@@ -89,7 +89,8 @@ export function buildImportPreview(values, users) {
   if (!header) {
     throw new Error('Could not find a "Maintenance project" column in the first 10 rows of the tab.');
   }
-  const activeUsers = (users || []).filter((u) => u.active !== false);
+  // Disabled accounts are still team members (many work without an enabled login)
+  const allUsers = users || [];
   const cps = listClientProjects();
   const existing = listMaintenance();
 
@@ -119,7 +120,7 @@ export function buildImportPreview(values, users) {
       if (parsed.remaining != null) g.remaining = parsed.remaining;
       groups.set(key, g);
       if (member && !sheetMembers.has(member)) {
-        const hit = matchUser(member, activeUsers);
+        const hit = matchUser(member, allUsers);
         sheetMembers.set(
           member,
           hit ? { userId: hit.user.id, userName: hit.user.name, exact: hit.exact } : { userId: "", userName: "", exact: false }
@@ -138,7 +139,9 @@ export function buildImportPreview(values, users) {
   return {
     members: [...sheetMembers.entries()].map(([sheetName, m]) => ({ sheetName, ...m })),
     projects,
-    users: activeUsers.map((u) => ({ id: u.id, name: u.name })).sort((a, b) => a.name.localeCompare(b.name)),
+    users: allUsers
+      .map((u) => ({ id: u.id, name: u.name, active: u.active !== false }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
     clientProjects: cps
       .map((cp) => ({ id: cp.id, projectName: cp.projectName }))
       .sort((a, b) => a.projectName.localeCompare(b.projectName)),

@@ -152,6 +152,18 @@
       "createdAt": "2026-08-12T10:36:10.382Z"
     },
     {
+      "id": "cp-asuboman",
+      "projectName": "asuboman",
+      "projectNameKey": "asuboman",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "Arman, Bayajit",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-12-02T02:43:55.892Z"
+    },
+    {
       "id": "cp-autockr989",
       "projectName": "autockr989",
       "projectNameKey": "autockr989",
@@ -455,6 +467,18 @@
       "membersRaw": "",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.383Z"
+    },
+    {
+      "id": "cp-dragonmortgages",
+      "projectName": "dragonmortgages",
+      "projectNameKey": "dragonmortgages",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "Khairul",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-12-02T02:43:55.892Z"
     },
     {
       "id": "cp-earnmoney247",
@@ -764,6 +788,18 @@
       "createdAt": "2026-08-12T10:36:10.383Z"
     },
     {
+      "id": "cp-jordyn93",
+      "projectName": "jordyn93",
+      "projectNameKey": "jordyn93",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "Hsaib Shanto",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-12-02T02:43:55.893Z"
+    },
+    {
       "id": "cp-juist-12",
       "projectName": "juist_12",
       "projectNameKey": "juist_12",
@@ -802,6 +838,18 @@
       "membersRaw": "",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.383Z"
+    },
+    {
+      "id": "cp-kumar3986",
+      "projectName": "kumar3986",
+      "projectNameKey": "kumar3986",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "Ibrahim, arman, Pronoy",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-12-02T02:43:55.892Z"
     },
     {
       "id": "cp-lalaneeds",
@@ -874,7 +922,7 @@
       "projectNameKey": "lsraheemali",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "Shishir",
       "notes": "",
       "githubUrl": "",
       "gitlabUrl": "",
@@ -973,6 +1021,30 @@
       "githubUrl": "",
       "gitlabUrl": "",
       "createdAt": "2026-11-19T10:21:21.778Z"
+    },
+    {
+      "id": "cp-michaeldav123",
+      "projectName": "michaeldav123",
+      "projectNameKey": "michaeldav123",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "Pritom, Kawsar",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-12-02T02:43:55.893Z"
+    },
+    {
+      "id": "cp-mikew1988",
+      "projectName": "mikew1988",
+      "projectNameKey": "mikew1988",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-12-02T02:43:55.893Z"
     },
     {
       "id": "cp-millerbuilder",
@@ -1241,7 +1313,7 @@
       "projectNameKey": "robertomassa887",
       "supervisor": "",
       "teamMembers": [],
-      "membersRaw": "",
+      "membersRaw": "Shishir, Pritom, Khairul, Ovie",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.383Z"
     },
@@ -1404,6 +1476,18 @@
       "membersRaw": "",
       "notes": "",
       "createdAt": "2026-08-12T10:36:10.383Z"
+    },
+    {
+      "id": "cp-tlacap84-apey",
+      "projectName": "tlacap84 Apey",
+      "projectNameKey": "tlacap84 apey",
+      "supervisor": "",
+      "teamMembers": [],
+      "membersRaw": "",
+      "notes": "",
+      "githubUrl": "",
+      "gitlabUrl": "",
+      "createdAt": "2026-12-02T02:43:55.893Z"
     },
     {
       "id": "cp-tmmoone1",

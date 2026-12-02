@@ -238,3 +238,37 @@ export function activeMaintenanceByUser() {
   }
   return map;
 }
+
+const personKey = (v) =>
+  String(v || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/**
+ * Link name-only members (e.g. imported from the sheet before their account matched)
+ * to the user account with exactly the same name. Returns the number of members linked.
+ */
+export function linkMembersToUsers(users) {
+  const byName = new Map();
+  for (const u of users || []) {
+    const k = personKey(u.name);
+    if (!k) continue;
+    byName.set(k, byName.has(k) ? null : u); // null = ambiguous, never auto-link
+  }
+  const data = readMaintenanceFile();
+  let linked = 0;
+  for (const r of data.maintenance) {
+    for (const m of r.members || []) {
+      if (m.userId) continue;
+      const u = byName.get(personKey(m.name));
+      if (!u) continue;
+      m.userId = u.id;
+      m.name = u.name;
+      linked += 1;
+    }
+    if (linked) r.members = cleanMembers(r.members);
+  }
+  if (linked) writeMaintenanceFile(data);
+  return linked;
+}

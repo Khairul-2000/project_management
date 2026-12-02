@@ -51,6 +51,7 @@ import {
 import { isIssue } from "./lib/issues";
 import {
   listMaintenance,
+  listStandaloneIssues,
   updatePhaseClassification,
   loadProjectsFromDb,
   saveProjectsToDb,
@@ -95,6 +96,8 @@ export default function Dashboard() {
   const [clientProjects, setClientProjects] = useState([]);
   // Maintenance projects (per project, not per phase)
   const [maintenance, setMaintenance] = useState([]);
+  // Issues typed by the super admin for a project that is not a dashboard phase
+  const [standaloneIssues, setStandaloneIssues] = useState([]);
   const [activeClientProjectId, setActiveClientProjectId] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [canWriteDb, setCanWriteDb] = useState(false);
@@ -215,6 +218,14 @@ export default function Dashboard() {
     () => clientProjects.find((cp) => cp.id === activeClientProjectId) || null,
     [clientProjects, activeClientProjectId]
   );
+
+  async function refreshStandaloneIssues() {
+    try {
+      setStandaloneIssues(await listStandaloneIssues());
+    } catch (err) {
+      console.error(err);
+    }
+  }
 
   async function refreshMaintenance() {
     try {
@@ -360,6 +371,11 @@ export default function Dashboard() {
         listMaintenance()
           .then((rows) => !cancelled && setMaintenance(rows))
           .catch((err) => console.error(err));
+        if (isAdminRole(currentUser)) {
+          listStandaloneIssues()
+            .then((rows) => !cancelled && setStandaloneIssues(rows))
+            .catch((err) => console.error(err));
+        }
         try {
           const cps = await loadClientProjects();
           if (!cancelled) setClientProjects(cps);
@@ -463,7 +479,10 @@ export default function Dashboard() {
   }
 
   const maintenanceCount = useMemo(() => maintenance.filter((r) => r.status === "active").length, [maintenance]);
-  const issueCount = useMemo(() => projects.filter(isIssue).length, [projects]);
+  const issueCount = useMemo(
+    () => projects.filter(isIssue).length + standaloneIssues.length,
+    [projects, standaloneIssues]
+  );
 
   function openMaintIssuesView(next) {
     if (!canSeeMaintIssues) return;
@@ -1143,6 +1162,7 @@ export default function Dashboard() {
             <UsersAdmin
               projects={projects}
               maintenance={maintenance}
+              standaloneIssues={standaloneIssues}
               onOpenMaintenance={() => openMaintIssuesView("maintenance")}
               clientProjects={clientProjects}
               currentUser={currentUser}
@@ -1237,6 +1257,8 @@ export default function Dashboard() {
           ) : view === "issues" && canSeeMaintIssues ? (
             <IssuesPage
               projects={projects}
+              standalone={standaloneIssues}
+              onStandaloneChanged={refreshStandaloneIssues}
               canEdit={canEditMaintIssues}
               onClassify={classifyPhase}
               onOpenPhase={(phaseId) => {
@@ -1323,6 +1345,7 @@ export default function Dashboard() {
                 phases={activeMonthProjects}
                 allPhases={projects}
                 maintenance={maintenance}
+                standaloneIssues={standaloneIssues}
                 selectedMonth={selectedMonth}
                 selectedYear={selectedYear}
                 canViewFinancials={canViewFinancials(currentUser)}

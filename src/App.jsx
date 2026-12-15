@@ -23,6 +23,7 @@ import UserProfile from "./components/UserProfile";
 import MaintenancePage from "./components/MaintenancePage";
 import IssuesPage from "./components/IssuesPage";
 import TeamSupportStrip from "./components/TeamSupportStrip";
+import TeamWorkloadPage from "./components/TeamWorkloadPage";
 import HeroMetricStrip from "./components/HeroMetricStrip";
 import SheetSettingsModal from "./components/SheetSettingsModal";
 import AgentChatModal, { SparkleAvatar } from "./components/AgentChatModal";
@@ -89,7 +90,7 @@ export default function Dashboard() {
   const { colors, isDark } = useTheme();
   const [sessionChecked, setSessionChecked] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
-  const [view, setView] = useState("dashboard"); // dashboard | analytics | users | clientProjects | clientProjectDetail
+  const [view, setView] = useState("dashboard"); // dashboard | analytics | users | teamWorkload | clientProjects | clientProjectDetail
   // Set when a phase is opened from the Users tab, so Back returns there
   const [returnToUsers, setReturnToUsers] = useState(false);
   const [projects, setProjects] = useState([]);
@@ -156,7 +157,7 @@ export default function Dashboard() {
   // Only the Users Admin view is strictly restricted to admins
   useEffect(() => {
     if (!currentUser || isAdmin) return;
-    if (view === "users" || view === "maintenance" || view === "issues") {
+    if (view === "users" || view === "maintenance" || view === "issues" || view === "teamWorkload") {
       setView("dashboard");
       setActiveClientProjectId(null);
     }
@@ -1077,6 +1078,8 @@ export default function Dashboard() {
                   ? "Maintenance"
                   : view === "issues" && canSeeMaintIssues
                   ? "Issues"
+                  : view === "teamWorkload" && isAdmin
+                  ? "Team workload"
                   : view === "users" && isAdmin
                   ? "User Management"
                   : view === "analytics" && isAdmin
@@ -1192,6 +1195,8 @@ export default function Dashboard() {
                   ? "Back to Maintenance"
                   : view === "issues"
                   ? "Back to Issues"
+                  : view === "teamWorkload"
+                  ? "Back to Team workload"
                   : view === "profile"
                   ? "Back to Profile"
                   : activeClientProjectId || view === "clientProjects" || view === "clientProjectDetail"
@@ -1213,7 +1218,7 @@ export default function Dashboard() {
                   return;
                 }
                 // Stay on analytics/users if opened from there
-                if (view === "analytics" || view === "users" || view === "maintenance" || view === "issues" || view === "profile") {
+                if (view === "analytics" || view === "users" || view === "maintenance" || view === "issues" || view === "teamWorkload" || view === "profile") {
                   return;
                 }
                 // Opened from Projects list (no client context)
@@ -1252,6 +1257,23 @@ export default function Dashboard() {
                 setView("clientProjectDetail");
                 window.location.hash = "";
                 setCurrentHash("");
+              }}
+            />
+          ) : view === "teamWorkload" && isAdmin ? (
+            <TeamWorkloadPage
+              phases={projects}
+              maintenance={maintenance}
+              clientProjects={clientProjects}
+              onOpenClientProject={(id) => {
+                setActiveClientProjectId(id);
+                setView("clientProjectDetail");
+                window.location.hash = "";
+                setCurrentHash("");
+              }}
+              onOpenPhase={(phaseId) => {
+                const targetHash = `#/project/${phaseId}`;
+                window.location.hash = targetHash;
+                setCurrentHash(targetHash);
               }}
             />
           ) : view === "issues" && canSeeMaintIssues ? (
@@ -1346,6 +1368,7 @@ export default function Dashboard() {
                 maintenance={maintenance}
                 standaloneIssues={standaloneIssues}
                 canViewFinancials={canViewFinancials(currentUser)}
+                onOpenUsers={isAdmin ? () => openMaintIssuesView("teamWorkload") : undefined}
                 onOpenMaintenance={canSeeMaintIssues ? () => openMaintIssuesView("maintenance") : undefined}
                 onOpenIssues={canSeeMaintIssues ? () => openMaintIssuesView("issues") : undefined}
               />

@@ -16,6 +16,7 @@ export default function TeamSupportStrip({
   maintenance = [],
   standaloneIssues = [],
   canViewFinancials = true,
+  onOpenUsers,
   onOpenMaintenance,
   onOpenIssues,
 }) {
@@ -48,6 +49,8 @@ export default function TeamSupportStrip({
       color: colors.text,
       Icon: Users,
       tint: `${colors.accent}1a`,
+      onClick: onOpenUsers,
+      clickTitle: "Open team workload",
     },
     {
       label: "Maintenance",
@@ -91,7 +94,7 @@ export default function TeamSupportStrip({
               key={k.label}
               type={k.onClick ? "button" : undefined}
               onClick={k.onClick}
-              title={k.onClick ? `Open the ${k.label} page` : undefined}
+              title={k.onClick ? k.clickTitle || `Open the ${k.label} page` : undefined}
               style={{
                 ...card,
                 padding: "16px 18px",
